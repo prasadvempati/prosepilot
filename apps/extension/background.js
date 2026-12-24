@@ -63,6 +63,9 @@ function updateBadge(tabId, count) {
   }
 }
 
+// Set once the onboarding tab has been requested in this background session.
+let onboardingOpenedThisSession = false;
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: "prosepilot-check",
@@ -148,8 +151,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "openOnboarding") {
-    chrome.tabs.create({ url: chrome.runtime.getURL("onboarding.html") });
-    sendResponse({ success: true });
+    // Open onboarding at most once. Every page load calls this until onboarding is marked
+    // complete, and a user who closes or skips the page never sets that flag, so without this
+    // gate each new page opened another onboarding tab. The in-memory flag stops concurrent
+    // calls from several tabs racing past the storage check.
+    if (onboardingOpenedThisSession) {
+      sendResponse({ success: false, reason: "already opened" });
+      return true;
+    }
+    onboardingOpenedThisSession = true;
+    chrome.storage.local.get(["prosepilot_onboarding_complete", "prosepilot_onboarding_shown"], (r) => {
+      if (r.prosepilot_onboarding_complete || r.prosepilot_onboarding_shown) {
+        sendResponse({ success: false, reason: "already shown" });
+        return;
+      }
+      chrome.storage.local.set({ prosepilot_onboarding_shown: true }, () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL("onboarding.html") });
+        sendResponse({ success: true });
+      });
+    });
     return true;
   }
 
