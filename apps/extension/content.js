@@ -1416,38 +1416,47 @@ if (!window.__prosepilot_bridge_installed) {
   }, LOCAL_DEBOUNCE_MS);
 
   function renderUnderlines(el, issues) {
+    // Every exit path must clear the guard. The mutation observer runs as a microtask, so
+    // clearing it with setTimeout(0) keeps our own DOM edits from starting a new check.
+    // Clearing it synchronously on the no-issues path let those edits re-trigger checks.
     isRenderingUnderlines = true;
-
-    clearUnderlines(el);
-
-    if (!issues || issues.length === 0) {
-      isRenderingUnderlines = false;
-      return;
-    }
-
-    const text = getElementText(el);
-    if (!text || text.trim().length === 0) {
-      isRenderingUnderlines = false;
-      return;
-    }
-
-    // For textarea/input, show floating indicator
-    if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
-      showFloatingIndicator(el, issues);
-      isRenderingUnderlines = false;
-      return;
-    }
-
-    // For contentEditable, wrap issues in spans
+    const caret = getCaretTextOffset(el);
     try {
-      wrapIssuesInSpans(el, issues);
-    } catch (e) {
-      console.warn("[ProsePilot] wrapIssuesInSpans failed:", e);
-      showFloatingIndicator(el, issues);
-    }
+      clearUnderlines(el);
 
-    // Delay reset so MutationObserver callbacks see the flag as true during DOM mutations
-    setTimeout(() => { isRenderingUnderlines = false; }, 0);
+      if (!issues || issues.length === 0) return;
+
+      const text = getElementText(el);
+      if (!text || text.trim().length === 0) return;
+
+      // For textarea/input, show floating indicator
+      if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") {
+        showFloatingIndicator(el, issues);
+        return;
+      }
+
+      // For contentEditable, wrap issues in spans
+      try {
+        wrapIssuesInSpans(el, issues);
+      } catch (e) {
+        console.warn("[ProsePilot] wrapIssuesInSpans failed:", e);
+        showFloatingIndicator(el, issues);
+      }
+    } finally {
+      // Wrapping and unwrapping spans moves the browser caret. Put it back where the user had it.
+      if (caret !== null) restoreCaretOffset(el, caret);
+      setTimeout(() => { isRenderingUnderlines = false; }, 0);
+    }
+  }
+
+  // Text offset of the caret inside el, or null if the caret is not in el.
+  function getCaretTextOffset(el) {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.setEnd(sel.anchorNode, sel.anchorOffset);
+    return range.toString().length;
   }
 
   function clearUnderlines(el) {
