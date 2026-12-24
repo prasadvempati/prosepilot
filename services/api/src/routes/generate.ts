@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { verifyRequest } from "../middleware/auth.js";
 import { generateFromPrompt, GENERATE_TONES } from "../engine/generate.js";
 import { db } from "../db/index.js";
@@ -44,7 +44,7 @@ export async function generateRoutes(app: FastifyInstance) {
           const usageResult = await db
             .select({ totalChars: sql<number>`coalesce(sum(${usageEvents.characterCount}), 0)` })
             .from(usageEvents)
-            .where(sql`${usageEvents.actorId} = ${userDbId} AND ${usageEvents.createdAt} >= ${periodStart}`);
+            .where(and(eq(usageEvents.actorId, userDbId), gte(usageEvents.createdAt, periodStart)));
           const charsUsed = Number(usageResult[0]?.totalChars || 0);
           if (charsUsed + prompt.length > MONTHLY_LIMIT) {
             return reply.status(429).send({
