@@ -97,11 +97,19 @@ document.addEventListener("DOMContentLoaded", () => {
       status.className = "status ready";
       loading.style.display = "block";
 
+      const { clerkToken } = await chrome.storage.local.get("clerkToken");
+      const headers = { "Content-Type": "application/json" };
+      if (clerkToken) headers["Authorization"] = `Bearer ${clerkToken}`;
+
       const res = await fetch(`${API_BASE}/v1/check`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ text, mode: "review" }),
       });
+
+      if (!res.ok) {
+        throw new Error(`API error: ${res.status} ${res.statusText}`);
+      }
 
       const data = await res.json();
       loading.style.display = "none";
@@ -156,6 +164,14 @@ document.addEventListener("DOMContentLoaded", () => {
   settingsBtn.addEventListener("click", () => {
     chrome.tabs.create({ url: "https://prosepilot.io" });
   });
+
+  // Clerk sign-in: open web app auth page
+  const signInBtn = document.getElementById("signInBtn");
+  if (signInBtn) {
+    signInBtn.addEventListener("click", () => {
+      chrome.tabs.create({ url: "https://prosepilot.io/sign-in" });
+    });
+  }
 });
 
 function renderIssues() {
@@ -233,3 +249,37 @@ function escapeHtml(text) {
   div.textContent = text;
   return div.innerHTML;
 }
+
+// ==================== PER-SITE ON/OFF ====================
+// Pairs with "Turn off on this site" in the on-page Pp menu (content.js).
+document.addEventListener("DOMContentLoaded", async () => {
+  const SITES_KEY = "prosepilot_disabled_sites";
+  const btn = document.getElementById("siteToggleBtn");
+  if (!btn) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.url || !/^https?:/.test(tab.url)) return;
+    const host = new URL(tab.url).hostname;
+
+    const render = async () => {
+      const r = await chrome.storage.local.get(SITES_KEY);
+      const off = (r[SITES_KEY] || []).includes(host);
+      btn.textContent = off ? `Turn on for ${host}` : `Turn off for ${host}`;
+      btn.dataset.off = off ? "1" : "0";
+      btn.style.display = "block";
+    };
+
+    btn.addEventListener("click", async () => {
+      const r = await chrome.storage.local.get(SITES_KEY);
+      let sites = (r[SITES_KEY] || []).filter((h) => h !== host);
+      if (btn.dataset.off !== "1") sites.push(host);
+      // content.js listens for this storage change and updates the open page immediately
+      await chrome.storage.local.set({ [SITES_KEY]: sites });
+      render();
+    });
+
+    render();
+  } catch {
+    // tabs/storage unavailable — leave the button hidden
+  }
+});
