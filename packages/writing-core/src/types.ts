@@ -26,6 +26,7 @@ export type RewriteTone =
   | "persuasive"
   | "casual"
   | "firm"
+  | "elevated"
   | "custom";
 
 export interface GrammarIssue {
@@ -51,10 +52,26 @@ export interface CheckRequest {
   preferences?: UserPreferences;
 }
 
+export interface VoicePreservationFactors {
+  contractionChanges: number;
+  passiveToActive: number;
+  vocabularySubstitutions: number;
+  sentenceRestructuring: number;
+  formalityShifts: number;
+  totalIssues: number;
+  voiceAlteringIssues: number;
+}
+
+export interface VoicePreservationScore {
+  score: number;
+  factors: VoicePreservationFactors;
+}
+
 export interface CheckResponse {
   issues: GrammarIssue[];
   updatedHash: string;
   usage: UsageMetadata;
+  voicePreservation?: VoicePreservationScore;
 }
 
 export interface RewriteRequest {
@@ -65,6 +82,14 @@ export interface RewriteRequest {
   language?: string;
 }
 
+// A single vocabulary upgrade made by the "elevated" tone — the surface word/phrase as it
+// appears in the rewritten text, plus a short plain-English definition so a reader can hover
+// it instead of getting stuck on an unfamiliar word. Only populated for tone: "elevated".
+export interface ElevatedWordGloss {
+  word: string;
+  definition: string;
+}
+
 export interface RewriteResult {
   original: string;
   rewritten: string;
@@ -73,6 +98,7 @@ export interface RewriteResult {
   factMismatch: boolean;
   meaningSimilarity: number;
   alternatives?: string[];
+  elevatedWords?: ElevatedWordGloss[];
 }
 
 export interface RewriteResponse {
@@ -117,7 +143,7 @@ export interface UsageMetadata {
   issueCount: number;
   checkMode: CheckMode;
   latencyMs: number;
-  engineTier: "lt" | "deepseek-flash" | "deepseek-pro" | "deepseek" | "rule";
+  engineTier: "lt" | "deepseek-flash" | "deepseek-pro" | "deepseek" | "rule" | "local-model";
 }
 
 export interface User {
@@ -164,4 +190,40 @@ export interface UsageEvent {
   latencyMs: number;
   status: "success" | "error";
   createdAt: Date;
+}
+
+// ─── Tone Detection ──────────────────────────────────────────
+export interface ToneDetection {
+  /** Overall detected tone label */
+  tone: string;
+  /** Confidence score 0-1 */
+  confidence: number;
+  /** Formality score 0-1 (0=casual, 1=formal) */
+  formality: number;
+  /** Directness score 0-1 (0=hedging, 1=direct) */
+  directness: number;
+  /** Confidence level of the writing 0-1 (0=uncertain, 1=confident) */
+  assertiveness: number;
+  /** Suggested rewrite tone based on detected tone */
+  suggestedTone: RewriteTone;
+}
+
+// ─── Readability ─────────────────────────────────────────────
+export interface ReadabilityResult {
+  /** Flesch-Kincaid grade level */
+  gradeLevel: number;
+  /** Flesch reading ease score (0-100, higher = easier) */
+  readingEase: number;
+  /** Total word count */
+  wordCount: number;
+  /** Total sentence count */
+  sentenceCount: number;
+  /** Total paragraph count */
+  paragraphCount: number;
+  /** Average words per sentence */
+  avgWordsPerSentence: number;
+  /** Estimated reading time in seconds */
+  readingTimeSeconds: number;
+  /** Reading level label */
+  readingLevel: "elementary" | "middle school" | "high school" | "college" | "graduate";
 }

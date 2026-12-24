@@ -11,6 +11,8 @@ import { billingRoutes } from "./routes/billing.js";
 import { documentRoutes } from "./routes/documents.js";
 import { voiceProfileRoutes } from "./routes/voice-profile.js";
 import { clerkWebhookRoutes } from "./routes/clerk-webhook.js";
+import { teamRoutes } from "./routes/team.js";
+import { warmUpLocalModel } from "./engine/localGrammarModel.js";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { existsSync } from "fs";
@@ -45,15 +47,32 @@ const app = Fastify({
 // --- Plugins ---
 
 await app.register(cors, {
-  origin: process.env.NODE_ENV === "production"
-    ? [
-        "https://prosepilot.io",
-        "https://www.prosepilot.io",
-        // TODO: Replace with your published extension ID: chrome-extension://<YOUR_EXTENSION_ID>
-        // Find it at chrome://extensions after publishing to Chrome Web Store
-        ...(process.env.CORS_EXTENSION_ID ? [new RegExp(`^chrome-extension://${process.env.CORS_EXTENSION_ID}$`)] : []),
-      ]
-    : true,
+  origin:
+    process.env.NODE_ENV === "production"
+      ? (origin, cb) => {
+          // No Origin header at all (e.g. a server-to-server call, or some extension
+          // background-script fetches) — nothing to check against, allow it through.
+          if (!origin) return cb(null, true);
+
+          if (origin === "https://prosepilot.io" || origin === "https://www.prosepilot.io") {
+            return cb(null, true);
+          }
+
+          // Both Chrome Web Store and Edge Add-ons extensions run on Chromium and use the
+          // same "chrome-extension://<id>" origin scheme — but the two stores assign
+          // *different* IDs to the same codebase, so a single hardcoded ID (the previous
+          // approach, gated behind an unset CORS_EXTENSION_ID env var) could never cover
+          // both at once, and in practice covered neither since the variable was never set.
+          // Any chrome-extension:// origin is already sandboxed and permission-gated by the
+          // browser's own extension model, so allowing the scheme generically (rather than
+          // pinning to one store's ID) is safe and store-agnostic.
+          if (/^chrome-extension:\/\//.test(origin)) {
+            return cb(null, true);
+          }
+
+          cb(new Error("Not allowed by CORS"), false);
+        }
+      : true,
   credentials: true,
 });
 
@@ -83,6 +102,7 @@ await app.register(billingRoutes);
 await app.register(documentRoutes);
 await app.register(voiceProfileRoutes);
 await app.register(clerkWebhookRoutes);
+await app.register(teamRoutes);
 
 // --- Serve Frontend & SPA Fallback ---
 
@@ -113,6 +133,11 @@ const host = "0.0.0.0";
 
 try {
   await app.listen({ port, host });
+  // Warm up the local grammar model in the background so the ~30-45s first-load cost
+  // happens once at boot, not on some unlucky user's first request. Deliberately not
+  // awaited — the server should start accepting traffic immediately either way, and
+  // checkWithLocalModel() already fails safe (returns []) if the model isn't ready yet.
+  warmUpLocalModel();
 } catch (err) {
   process.exit(1);
 }

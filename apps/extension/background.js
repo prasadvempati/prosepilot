@@ -1,6 +1,67 @@
 // ProsePilot Background Service Worker
 
+// nspell (bundled, browser-global — see lib/nspell.js) needs to be loaded before it's used
+// below. importScripts is synchronous and only valid in a classic (non-module) service
+// worker, which is what manifest.json declares (no "type": "module").
+importScripts("lib/nspell.js");
+
 const API_BASE = "https://prosepilot.io";
+
+// --- Local (instant, offline) spellcheck tier ---
+//
+// Separate from the AI/LanguageTool pipeline in handleCheckInline below — this exists purely
+// to close the latency gap vs. native browser/Microsoft Editor spellcheck (see
+// docs/local-spellcheck-scope.md). It only ever flags misspelled words; it never touches
+// grammar/tone, and it never gates or replaces the AI call — checkInline below still runs on
+// every check, unchanged, so grammar coverage can't get worse. This tier is purely additive.
+//
+// Lazily initialized (not at top-level) because MV3 service workers get evicted after ~30s
+// idle, wiping module-level state — a fresh `await getSpellChecker()` next call just re-runs
+// this and re-fetches/re-parses the dictionary (a few hundred ms, one-time per wake), rather
+// than assuming a previous initialization is still around.
+let spellCheckerPromise = null;
+function getSpellChecker() {
+  if (!spellCheckerPromise) {
+    spellCheckerPromise = (async () => {
+      const [affRes, dicRes] = await Promise.all([
+        fetch(chrome.runtime.getURL("lib/dictionary/index.aff")),
+        fetch(chrome.runtime.getURL("lib/dictionary/index.dic")),
+      ]);
+      const [aff, dic] = await Promise.all([affRes.text(), dicRes.text()]);
+      return self.ProsePilotNSpell(aff, dic);
+    })().catch((e) => {
+      // Reset so the next call retries instead of permanently caching a failed load.
+      spellCheckerPromise = null;
+      throw e;
+    });
+  }
+  return spellCheckerPromise;
+}
+
+async function handleSpellcheckLocal(words, sendResponse) {
+  try {
+    const spell = await getSpellChecker();
+    const results = (words || []).map((word) => {
+      if (spell.correct(word)) return { word, misspelled: false, suggestions: [] };
+      return { word, misspelled: true, suggestions: spell.suggest(word).slice(0, 3) };
+    });
+    sendResponse({ results });
+  } catch (e) {
+    // Fail safe — the AI/LanguageTool tier still covers spelling either way, this tier is
+    // purely a speed bonus, so an init/load failure here should never surface as an error.
+    sendResponse({ results: [] });
+  }
+}
+
+// --- Badge update utility ---
+function updateBadge(tabId, count) {
+  if (count > 0) {
+    chrome.action.setBadgeText({ text: count > 99 ? "99+" : String(count), tabId });
+    chrome.action.setBadgeBackgroundColor({ color: "#6366f1", tabId });
+  } else {
+    chrome.action.setBadgeText({ text: "", tabId });
+  }
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -8,13 +69,38 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "Check grammar with ProsePilot",
     contexts: ["selection"],
   });
+  chrome.contextMenus.create({
+    id: "prosepilot-ignore",
+    title: "Add \"%s\" to ignored words",
+    contexts: ["selection"],
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "prosepilot-check") {
-    chrome.action.openPopup();
+    try { chrome.action.openPopup(); } catch(e) { /* Edge doesn't support openPopup */ }
+  }
+  if (info.menuItemId === "prosepilot-ignore") {
+    const word = info.selectionText?.trim().toLowerCase();
+    if (word) {
+      chrome.storage.local.get("prosepilot_ignored_words", (data) => {
+        const words = data.prosepilot_ignored_words || [];
+        if (!words.includes(word)) {
+          words.push(word);
+          chrome.storage.local.set({ prosepilot_ignored_words: words });
+        }
+      });
+    }
   }
 });
+
+// Track issue counts per tab for badge
+const tabIssueCounts = new Map();
+
+function updateTabBadge(tabId, count) {
+  tabIssueCounts.set(tabId, count);
+  updateBadge(tabId, count);
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "setClerkToken") {
@@ -42,7 +128,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "checkInline") {
-    handleCheckInline(message.text, sendResponse);
+    handleCheckInline(message.text, sendResponse, !!message.lightweight);
+    return true;
+  }
+
+  if (message.action === "spellcheckLocal") {
+    handleSpellcheckLocal(message.words, sendResponse);
+    return true;
+  }
+
+  if (message.action === "rewriteText") {
+    handleRewriteText(message.text, message.tone, sendResponse);
     return true;
   }
 
@@ -50,6 +146,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleInjectContentScript(sendResponse);
     return true;
   }
+
+  if (message.action === "openOnboarding") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("onboarding.html") });
+    sendResponse({ success: true });
+    return true;
+  }
+
+  if (message.action === "completeOnboarding") {
+    chrome.storage.local.set({ prosepilot_onboarding_complete: true });
+    sendResponse({ success: true });
+    return true;
+  }
+
+  // Unknown message — respond to prevent "receiving end does not exist" errors
+  sendResponse({ error: "Unknown action: " + (message.action || "none") });
+  return false;
 });
 
 async function handleGetSelection(sendResponse) {
@@ -155,6 +267,18 @@ async function handleApplyFix(original, replacement, sendResponse) {
         // Delete only the original text
         fixRange.deleteContents();
 
+        // CRITICAL: execCommand always inserts at the page's *current active selection*,
+        // not at the Range object we just built. fixRange.deleteContents() only mutated
+        // the DOM — it never touched window.getSelection(), which is still the user's
+        // original (much larger) highlighted selection from before "Check Selection" was
+        // clicked. Without repointing the active selection at fixRange (now collapsed to
+        // exactly where the deletion happened), execCommand below would replace the user's
+        // ENTIRE original selection with just this one short replacement — wiping out the
+        // rest of their selected paragraph. This was silently destroying user text on
+        // every "Accept"/"Accept All Fixes" click.
+        sel.removeAllRanges();
+        sel.addRange(fixRange);
+
         // Insert replacement — preserve line breaks as <br>
         if (repl.includes("\n")) {
           const html = repl.replace(/\n/g, "<br>");
@@ -176,13 +300,14 @@ async function handleApplyFix(original, replacement, sendResponse) {
 
 // --- Inline grammar check (called by content script) ---
 const inlineCache = new Map();
+const INLINE_CACHE_MAX = 500;
 
-async function handleCheckInline(text, sendResponse) {
+async function handleCheckInline(text, sendResponse, lightweight = false) {
   try {
-    // Cache check — don't re-check same text.
-    // Key on the exact text: lower-casing it made "hi luis" and "Hi Luis" share results,
-    // which returned wrong casing flags and wrong offsets.
-    const cacheKey = text;
+    // Cache check — don't re-check same text. Namespaced by lightweight/full so a fast
+    // rule+LanguageTool-only result can never be handed back to satisfy a later request
+    // that expects the full DeepSeek-inclusive check for the same text.
+    const cacheKey = (lightweight ? "L:" : "F:") + text.trim().toLowerCase();
     if (inlineCache.has(cacheKey)) {
       sendResponse({ issues: inlineCache.get(cacheKey) });
       return;
@@ -190,7 +315,7 @@ async function handleCheckInline(text, sendResponse) {
 
     // Try ProsePilot API first
     let issues = [];
-    let apiAnswered = false;
+    let prosePilotSucceeded = false;
     try {
       const { clerkToken } = await chrome.storage.local.get("clerkToken");
       const headers = { "Content-Type": "application/json" };
@@ -199,16 +324,20 @@ async function handleCheckInline(text, sendResponse) {
       const response = await fetch(`${API_BASE}/v1/check`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ text, mode: "review" }),
-        signal: AbortSignal.timeout(5000),
+        body: JSON.stringify({ text, mode: "review", lightweight }),
+        // DeepSeek round-trips regularly took 2.3-4.5s in testing, right up against the old
+        // 5s ceiling — several requests were observed getting aborted at exactly the 5.0s
+        // mark, forcing a silent fallback to the much weaker LanguageTool checker even
+        // though the real engine would have answered a moment later. Give it real headroom.
+        signal: AbortSignal.timeout(15000),
       });
 
       if (response.ok) {
-        apiAnswered = true;
         const data = await response.json();
         issues = (data.issues || []).map((i) => ({
           id: i.id,
           category: i.category,
+          rule: i.rule ?? null,
           original: i.original,
           replacement: i.replacement,
           explanation: i.explanation,
@@ -216,25 +345,82 @@ async function handleCheckInline(text, sendResponse) {
           confidence: i.confidence ?? 0.85,
           safeAuto: i.safeAuto ?? ((i.category === "spelling" || i.category === "grammar") && (i.confidence ?? 0.85) >= 0.85),
         }));
+        // The call succeeded — a legitimately empty array means the AI + rule engine
+        // reviewed the text and found nothing wrong. That's a real result, not a failure,
+        // and must NOT be treated the same as "the API was unreachable."
+        prosePilotSucceeded = true;
       }
     } catch (e) {
       // ProsePilot API unavailable — fall through to LanguageTool
     }
 
-    // Fallback: LanguageTool public API (free, no key needed).
-    // Only when the ProsePilot API could not be reached. Previously this also ran when
-    // the API answered "no issues", which replaced a clean result with LanguageTool noise.
-    if (!apiAnswered) {
+    // Fallback: LanguageTool public API (free, no key needed) — only when the ProsePilot
+    // call itself failed (network error, timeout, non-2xx). Previously this also fired
+    // whenever ProsePilot succeeded but simply found zero issues, which meant a clean,
+    // context-aware "no issues" result from the real engine could get silently overridden
+    // by LanguageTool's weaker, non-contextual dictionary spellcheck (e.g. suggesting the
+    // capitalized name "Wen" for the typo "wen" instead of recognizing it should be "when").
+    if (!prosePilotSucceeded) {
       issues = await checkWithLanguageTool(text);
     }
 
     // Cache for 60 seconds
     inlineCache.set(cacheKey, issues);
+    if (inlineCache.size > INLINE_CACHE_MAX) {
+      // Evict oldest entry
+      const firstKey = inlineCache.keys().next().value;
+      inlineCache.delete(firstKey);
+    }
     setTimeout(() => inlineCache.delete(cacheKey), 60000);
 
+    // Update badge for the sender's tab
+    if (sender.tab?.id) {
+      updateTabBadge(sender.tab.id, issues.length);
+    }
     sendResponse({ issues });
   } catch (err) {
     sendResponse({ issues: [] });
+  }
+}
+
+// --- Rewrite (called by content script's "Rewrite with AI" tone picker) ---
+// Unlike handleCheckInline, this has no LanguageTool fallback (LT doesn't do rewrites) and
+// no cache — a rewrite is a deliberate, user-initiated one-off action, not a per-keystroke
+// check, so there's no repeat-request volume worth caching and no stale-result risk to avoid.
+async function handleRewriteText(text, tone, sendResponse) {
+  try {
+    const { clerkToken } = await chrome.storage.local.get("clerkToken");
+    const headers = { "Content-Type": "application/json" };
+    if (clerkToken) headers["Authorization"] = `Bearer ${clerkToken}`;
+
+    const response = await fetch(`${API_BASE}/v1/rewrite`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text, tone }),
+      // Must stay LONGER than the server's own DeepSeek call timeout (30s, see
+      // callDeepSeek's AbortSignal.timeout in services/api/src/engine/grammar.ts) — otherwise
+      // this client-side abort fires first on a normal-but-slow response, killing a request
+      // the server would have completed or failed on its own terms a few seconds later, and
+      // showing a false "timed out" error. 60s gives the server's 30s ample room — rewrites
+      // produce longer prompts than grammar checks and DeepSeek can take 30-40s on them.
+      signal: AbortSignal.timeout(60000),
+    });
+
+    if (!response.ok) {
+      let message = "Rewrite failed. Please try again.";
+      try {
+        const errBody = await response.json();
+        if (errBody?.message) message = errBody.message;
+      } catch (e) { /* non-JSON error body — use default message */ }
+      sendResponse({ error: message });
+      return;
+    }
+
+    const data = await response.json();
+    sendResponse({ result: data.result, usage: data.usage });
+  } catch (err) {
+    const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+    sendResponse({ error: isTimeout ? "Rewrite timed out. Please try again." : "Rewrite failed. Please check your connection." });
   }
 }
 
@@ -280,12 +466,11 @@ function mapLTCategory(categoryId) {
   if (!categoryId) return "grammar";
   const id = categoryId.toUpperCase();
   if (id.includes("SPELL") || id.includes("TYPO")) return "spelling";
-  if (id.includes("CASING")) return "spelling";
-  if (id.includes("GRAMMAR") || id.includes("CONFUSED") || id.includes("COLLOCATION") || id.includes("COMPOUNDING")) return "grammar";
+  if (id.includes("GRAMMAR")) return "grammar";
   if (id.includes("PUNCT")) return "punctuation";
-  // Typography, style, redundancy, plain-English, semantics, misc: nitpicks.
-  // Mapped to "style", which the content script does not show inline.
-  return "style";
+  if (id.includes("STYLE")) return "style";
+  if (id.includes("CASING")) return "spelling";
+  return "grammar";
 }
 
 // --- Inject content script on demand (no host_permissions needed) ---

@@ -1,7 +1,38 @@
 import { create } from "zustand";
-import type { GrammarIssue, RewriteResult } from "@prosepilot/writing-core";
+import type { GrammarIssue, RewriteResult, ToneDetection, ReadabilityResult } from "@prosepilot/writing-core";
+import type { WritingGoals } from "../components/WritingGoalsDialog";
+import { DEFAULT_GOALS } from "../components/WritingGoalsDialog";
 
 const API_BASE = "";
+
+// Words/phrases the user has told us to stop flagging (e.g. a proper noun like "Elijio"
+// that isn't actually a spelling mistake). Persisted in localStorage — the web equivalent
+// of the extension's chrome.storage.local — so once ignored, a word never gets flagged
+// again on this browser, not just for the current check.
+const IGNORED_WORDS_KEY = "prosepilot_ignored_words";
+
+function normalizeWord(text: string): string {
+  return (text || "").trim().toLowerCase();
+}
+
+function loadIgnoredWords(): Set<string> {
+  try {
+    const raw = localStorage.getItem(IGNORED_WORDS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveIgnoredWords(words: Set<string>) {
+  try {
+    localStorage.setItem(IGNORED_WORDS_KEY, JSON.stringify(Array.from(words)));
+  } catch {
+    // Storage unavailable (private browsing quota, etc.) — the word stays ignored for
+    // this session via in-memory state, it just won't persist across a reload.
+  }
+}
 
 let tokenGetter: (() => Promise<string | null>) | null = null;
 
@@ -29,6 +60,14 @@ interface GrammarStore {
   setVoiceProfileId: (id: string | null) => void;
   checkGrammar: () => Promise<void>;
 
+  // Tone detection
+  detectedTone: ToneDetection | null;
+  // Readability scores
+  readability: ReadabilityResult | null;
+  // Writing goals
+  writingGoals: WritingGoals;
+  setWritingGoals: (goals: WritingGoals) => void;
+
   // Rewrite
   tone: string;
   setTone: (tone: string) => void;
@@ -43,6 +82,16 @@ interface GrammarStore {
   applyAll: () => void;
   undo: () => void;
   history: string[];
+
+  // Ignore — like dismiss, but permanent (persisted) and applies to every occurrence of
+  // the word, not just the one clicked.
+  ignoredWords: Set<string>;
+  ignoreIssue: (issueId: string) => void;
+
+  // Clears the current session (text, issues, rewrite result) back to a blank slate —
+  // used by the logo/"start over" action. Deliberately does NOT touch ignoredWords,
+  // voiceProfileId, or tone: those are standing user preferences, not part of "this check."
+  reset: () => void;
 }
 
 /**
@@ -89,6 +138,12 @@ export const useGrammarStore = create<GrammarStore>((set, get) => ({
   voiceProfileId: null,
   setVoiceProfileId: (id) => set({ voiceProfileId: id }),
 
+  detectedTone: null,
+  readability: null,
+
+  writingGoals: DEFAULT_GOALS,
+  setWritingGoals: (goals) => set({ writingGoals: goals }),
+
   tone: "professional",
   setTone: (tone) => set({ tone }),
   rewriteResult: null,
@@ -97,27 +152,62 @@ export const useGrammarStore = create<GrammarStore>((set, get) => ({
 
   history: [],
 
+  ignoredWords: loadIgnoredWords(),
+
   checkGrammar: async () => {
-    const { text, voiceProfileId } = get();
+    const { text, voiceProfileId, ignoredWords, writingGoals } = get();
     if (!text.trim()) return;
 
-    set({ isChecking: true, issues: [], checkError: null, hasChecked: false });
+    set({ isChecking: true, issues: [], checkError: null, hasChecked: false, detectedTone: null, readability: null });
 
     try {
       const headers = await authHeaders();
-      const response = await fetch(`${API_BASE}/v1/check`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ text, mode: "review", voiceProfileId }),
-      });
+      // Fire grammar check, tone detection, and readability in parallel
+      const [checkRes, toneRes, readabilityRes] = await Promise.all([
+        fetch(`${API_BASE}/v1/check`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ text, mode: "review", voiceProfileId, goals: writingGoals }),
+        }),
+        fetch(`${API_BASE}/v1/tone`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ text }),
+        }),
+        fetch(`${API_BASE}/v1/readability`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ text }),
+        }),
+      ]);
 
-      if (!response.ok) {
-        const errData = await response.json().catch(() => null);
-        throw new Error(errData?.message || `Server error ${response.status}`);
+      if (!checkRes.ok) {
+        const errData = await checkRes.json().catch(() => null);
+        throw new Error(errData?.message || `Server error ${checkRes.status}`);
       }
 
-      const data = await response.json();
-      set({ issues: data.issues || [], isChecking: false, hasChecked: true, checkError: null });
+      const checkData = await checkRes.json();
+      const filtered = (checkData.issues || []).filter(
+        (i: GrammarIssue) => !ignoredWords.has(normalizeWord(i.original))
+      );
+
+      // Tone and readability are best-effort — don't fail the whole check if they error
+      let detectedTone = null;
+      let readability = null;
+      try {
+        if (toneRes.ok) {
+          const toneData = await toneRes.json();
+          detectedTone = toneData.tone || null;
+        }
+      } catch {}
+      try {
+        if (readabilityRes.ok) {
+          const readData = await readabilityRes.json();
+          readability = readData.readability || null;
+        }
+      } catch {}
+
+      set({ issues: filtered, isChecking: false, hasChecked: true, checkError: null, detectedTone, readability });
     } catch (error: any) {
       set({
         isChecking: false,
@@ -175,6 +265,35 @@ export const useGrammarStore = create<GrammarStore>((set, get) => ({
     set((state) => ({
       issues: state.issues.filter((i) => i.id !== issueId),
     }));
+  },
+
+  reset: () => {
+    set({
+      text: "",
+      issues: [],
+      hasChecked: false,
+      checkError: null,
+      history: [],
+      rewriteResult: null,
+      rewriteError: null,
+    });
+  },
+
+  ignoreIssue: (issueId) => {
+    const { issues, ignoredWords } = get();
+    const issue = issues.find((i) => i.id === issueId);
+    if (!issue) return;
+
+    const normalized = normalizeWord(issue.original);
+    const updatedIgnored = new Set(ignoredWords);
+    updatedIgnored.add(normalized);
+    saveIgnoredWords(updatedIgnored);
+
+    // Drop every OTHER occurrence of this same word from the current results too, not
+    // just the one the user clicked.
+    const remainingIssues = issues.filter((i) => normalizeWord(i.original) !== normalized);
+
+    set({ issues: remainingIssues, ignoredWords: updatedIgnored });
   },
 
   applyAll: () => {
