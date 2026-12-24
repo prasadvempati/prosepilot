@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, and, gte, isNull } from "drizzle-orm";
 import { checkGrammar, rewriteText, validateFactsEndpoint, detectTone, computeReadability } from "../engine/grammar.js";
 import { db } from "../db/index.js";
 import { users, usageEvents } from "../db/schema.js";
@@ -37,11 +37,11 @@ export async function checkRoutes(app: FastifyInstance) {
           .from(usageEvents)
           .where(
             userRows.length > 0
-              ? sql`${usageEvents.actorId} = ${userRows[0].id} AND ${usageEvents.createdAt} >= ${periodStart}`
-              : sql`${usageEvents.actorId} IS NULL AND ${usageEvents.createdAt} >= ${periodStart}`
+              ? and(eq(usageEvents.actorId, userRows[0].id), gte(usageEvents.createdAt, periodStart))
+              : and(isNull(usageEvents.actorId), gte(usageEvents.createdAt, periodStart))
           );
 
-        const charsUsed = usageResult[0]?.totalChars || 0;
+        const charsUsed = Number(usageResult[0]?.totalChars || 0);
         if (charsUsed + text.length > effectiveLimit) {
           return reply.status(429).send({
             error: "USAGE_LIMIT_EXCEEDED",
@@ -116,11 +116,11 @@ export async function checkRoutes(app: FastifyInstance) {
           .from(usageEvents)
           .where(
             userRows.length > 0
-              ? sql`${usageEvents.actorId} = ${userRows[0].id} AND ${usageEvents.createdAt} >= ${periodStart}`
-              : sql`${usageEvents.actorId} IS NULL AND ${usageEvents.createdAt} >= ${periodStart}`
+              ? and(eq(usageEvents.actorId, userRows[0].id), gte(usageEvents.createdAt, periodStart))
+              : and(isNull(usageEvents.actorId), gte(usageEvents.createdAt, periodStart))
           );
 
-        const charsUsed = usageResult[0]?.totalChars || 0;
+        const charsUsed = Number(usageResult[0]?.totalChars || 0);
         if (charsUsed + text.length > effectiveLimit) {
           return reply.status(429).send({
             error: "USAGE_LIMIT_EXCEEDED",
