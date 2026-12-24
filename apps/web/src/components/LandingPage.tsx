@@ -1,4 +1,4 @@
-import { SignInButton, SignUpButton } from "@clerk/react";
+import { SignInButton } from "@clerk/react";
 import { Pricing } from "./Pricing";
 import { useState } from "react";
 
@@ -63,11 +63,12 @@ export function LandingPage({ isSignedIn, onStartWriting }: LandingPageProps) {
                 </button>
               ) : (
                 <>
-                  <SignUpButton mode="modal">
+                  {/* Signed-out "Start writing" opens the sign-in screen (sign-up is linked from it) */}
+                  <SignInButton mode="modal">
                     <button className="bg-white text-indigo-600 font-semibold px-8 py-4 rounded-xl text-lg hover:bg-gray-100 transition-all shadow-lg">
                       Start writing free
                     </button>
-                  </SignUpButton>
+                  </SignInButton>
                   <SignInButton mode="modal">
                     <button className="bg-white/10 backdrop-blur-sm border border-white/20 text-white font-semibold px-8 py-4 rounded-xl text-lg hover:bg-white/20 transition-all">
                       Sign in

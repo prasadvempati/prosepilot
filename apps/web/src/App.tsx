@@ -17,7 +17,7 @@ const EXTENSION_ID = import.meta.env.VITE_CHROME_EXTENSION_ID || "YOUR_EXTENSION
 type Tab = "check" | "rewrite" | "document" | "voice";
 
 export default function App() {
-  const { getToken, isSignedIn } = useAuth();
+  const { getToken, isSignedIn, isLoaded } = useAuth();
 
   useEffect(() => {
     setTokenGetter(() => getToken());
@@ -63,11 +63,11 @@ export default function App() {
   }, [getToken]);
   const [tab, setTab] = useState<Tab>("check");
   const [showGoals, setShowGoals] = useState(false);
-  // Signed-in users now land on the home/marketing page first, same as signed-out visitors,
-  // and have to explicitly click "Start Writing" to enter the editor — previously isSignedIn
-  // alone decided which of the two was shown, so a returning signed-in user was always dropped
-  // straight into the textbox with no way back to a home view.
-  const [view, setView] = useState<"home" | "tool">("home");
+  // Signed-in users go straight to the editor. "home" is only reached by clicking the logo.
+  const [view, setView] = useState<"home" | "tool">("tool");
+  useEffect(() => {
+    if (isSignedIn) setView("tool");
+  }, [isSignedIn]);
   const { issues, isChecking, hasChecked, checkError, text, setText, checkGrammar, rewriteText, rewriteResult, isRewriting, rewriteError, tone, setTone, detectedTone, readability, writingGoals, setWritingGoals } = useGrammarStore();
 
   // Features/Pricing anchors only exist in the DOM when LandingPage is actually rendered.
@@ -80,8 +80,8 @@ export default function App() {
         showMarketingNav={showMarketingNav}
       />
 
-      {/* Editor - visible once a signed-in user has clicked "Start Writing" */}
-      {isSignedIn && view === "tool" && (
+      {/* Editor - shown straight away for signed-in users */}
+      {isLoaded && isSignedIn && view === "tool" && (
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {/* Tab Switcher. overflow-x-auto + flex-shrink-0/whitespace-nowrap on each button
               instead of the old bare `w-fit` row: at narrow widths (phones, split-screen
@@ -213,9 +213,8 @@ export default function App() {
         </main>
       )}
 
-      {/* Home/marketing page - visible when signed out, and for signed-in users until they
-          click "Start Writing" (view stays "home" by default even after sign-in). */}
-      {(!isSignedIn || view === "home") && (
+      {/* Home/marketing page - signed-out visitors, and signed-in users who clicked the logo. */}
+      {isLoaded && (!isSignedIn || view === "home") && (
         <LandingPage isSignedIn={!!isSignedIn} onStartWriting={() => setView("tool")} />
       )}
 
