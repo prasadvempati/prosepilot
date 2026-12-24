@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, gte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { organizations, memberships, teamSettings, users, usageEvents } from "../db/schema.js";
 import { verifyRequest } from "../middleware/auth.js";
@@ -396,7 +396,7 @@ if (membershipsData.length === 0 || !membershipsData[0].organizationId) {
         .from(usageEvents)
         .where(and(
           sql`${usageEvents.actorId} IN (${sql.join(members.map(m => m.userId!), sql`, `)})`,
-          sql`${usageEvents.createdAt} >= ${periodStart}`
+          gte(usageEvents.createdAt, periodStart)
         ))
         .groupBy(usageEvents.actorId);
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { db } from "../db/index.js";
 import { users, usageEvents } from "../db/schema.js";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { verifyRequest } from "../middleware/auth.js";
 
 const DEFAULT_CHARACTERS_LIMIT = 100_000;
@@ -34,7 +34,7 @@ export async function usageRoutes(app: FastifyInstance) {
           })
           .from(usageEvents)
           .where(
-            sql`${usageEvents.actorId} = ${userId} AND ${usageEvents.createdAt} >= ${periodStart}`
+            and(eq(usageEvents.actorId, userId), gte(usageEvents.createdAt, periodStart))
           )
       : [];
 
