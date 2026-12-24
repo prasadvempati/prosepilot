@@ -6,13 +6,17 @@ import { db } from "../db/index.js";
 import { users, usageEvents } from "../db/schema.js";
 
 const MAX_PROMPT_CHARS = 2000;
-// Same monthly limits as the grammar check (routes/check.ts).
-const LIMIT_ANONYMOUS = 10000;
-const LIMIT_SIGNED_IN = 100000;
+// Monthly limit for signed-in users, same as the grammar check (routes/check.ts).
+const MONTHLY_LIMIT = 100000;
 
 export async function generateRoutes(app: FastifyInstance) {
-  // POST /v1/generate - draft text from a short prompt
+  // POST /v1/generate - draft text from a short prompt. Sign-in required.
   app.post("/v1/generate", { preHandler: [verifyRequest] }, async (request, reply) => {
+    const clerkUserId: string | null = (request as any).auth?.userId ?? null;
+    if (!clerkUserId) {
+      return reply.status(401).send({ error: "SIGN_IN_REQUIRED", message: "Sign in to use Generate" });
+    }
+
     const { prompt, tone = "professional", length = "medium" } = (request.body ?? {}) as any;
 
     if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
@@ -29,32 +33,27 @@ export async function generateRoutes(app: FastifyInstance) {
     }
 
     try {
-      const userId = (request as any).auth?.userId || "anonymous";
-
-      // Usage limit: prompt characters are checked up front. Skipped if the DB is unavailable,
-      // matching the grammar check.
+      // Usage limit: checked up front. Skipped if the DB is unavailable or the user has no
+      // row yet, matching the grammar check.
       let userDbId: string | null = null;
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, userId)).limit(1);
+        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, clerkUserId)).limit(1);
         userDbId = userRows[0]?.id ?? null;
-        const limit = userDbId ? LIMIT_SIGNED_IN : LIMIT_ANONYMOUS;
-        const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        const usageResult = await db
-          .select({ totalChars: sql<number>`coalesce(sum(${usageEvents.characterCount}), 0)` })
-          .from(usageEvents)
-          .where(
-            userDbId
-              ? sql`${usageEvents.actorId} = ${userDbId} AND ${usageEvents.createdAt} >= ${periodStart}`
-              : sql`${usageEvents.actorId} IS NULL AND ${usageEvents.createdAt} >= ${periodStart}`
-          );
-        const charsUsed = Number(usageResult[0]?.totalChars || 0);
-        if (charsUsed + prompt.length > limit) {
-          return reply.status(429).send({
-            error: "USAGE_LIMIT_EXCEEDED",
-            message: `Monthly character limit reached. Used ${charsUsed.toLocaleString()} of ${limit.toLocaleString()} characters.`,
-            charactersUsed: charsUsed,
-            charactersLimit: limit,
-          });
+        if (userDbId) {
+          const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+          const usageResult = await db
+            .select({ totalChars: sql<number>`coalesce(sum(${usageEvents.characterCount}), 0)` })
+            .from(usageEvents)
+            .where(sql`${usageEvents.actorId} = ${userDbId} AND ${usageEvents.createdAt} >= ${periodStart}`);
+          const charsUsed = Number(usageResult[0]?.totalChars || 0);
+          if (charsUsed + prompt.length > MONTHLY_LIMIT) {
+            return reply.status(429).send({
+              error: "USAGE_LIMIT_EXCEEDED",
+              message: `Monthly character limit reached. Used ${charsUsed.toLocaleString()} of ${MONTHLY_LIMIT.toLocaleString()} characters.`,
+              charactersUsed: charsUsed,
+              charactersLimit: MONTHLY_LIMIT,
+            });
+          }
         }
       } catch {
         // DB unavailable — skip usage enforcement, allow request through
@@ -63,19 +62,19 @@ export async function generateRoutes(app: FastifyInstance) {
       const startedAt = Date.now();
       const text = await generateFromPrompt({ prompt: prompt.trim(), tone, length });
 
-      // Record usage: prompt plus generated characters (both are billed by the model).
-      // Best-effort, like the grammar check — a failed write must not fail the request.
-      // Signed-in users only, same as the grammar check: anonymous rows (null actor) would
-      // all count against one shared pool.
-      if (userDbId) try {
-        await db.insert(usageEvents).values({
-          actorId: userDbId,
-          feature: "generate",
-          characterCount: prompt.length + text.length,
-          latencyMs: Date.now() - startedAt,
-        });
-      } catch {
-        // Usage recording is best-effort
+      // Record usage: prompt plus generated characters. Best-effort, so a failed write
+      // doesn't fail the request.
+      if (userDbId) {
+        try {
+          await db.insert(usageEvents).values({
+            actorId: userDbId,
+            feature: "generate",
+            characterCount: prompt.length + text.length,
+            latencyMs: Date.now() - startedAt,
+          });
+        } catch {
+          // Usage recording is best-effort
+        }
       }
 
       return reply.send({ text });
