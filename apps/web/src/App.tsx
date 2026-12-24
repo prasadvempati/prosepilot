@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/react";
 import { Editor } from "./components/Editor";
 import { SuggestionPanel } from "./components/SuggestionPanel";
 import { RewritePanel } from "./components/RewritePanel";
+import { GeneratePanel } from "./components/GeneratePanel";
 import { DocumentChecker } from "./components/DocumentChecker";
 import { VoiceProfilePanel } from "./components/VoiceProfilePanel";
 import { WritingGoalsDialog } from "./components/WritingGoalsDialog";
@@ -14,7 +15,10 @@ import { useGrammarStore, setTokenGetter } from "./hooks/useGrammarStore";
 // Replace with the published extension's ID (found in chrome://extensions when developer mode is on).
 const EXTENSION_ID = import.meta.env.VITE_CHROME_EXTENSION_ID || "YOUR_EXTENSION_ID_HERE";
 
-type Tab = "check" | "rewrite" | "document" | "voice";
+type Tab = "check" | "rewrite" | "document" | "voice" | "generate";
+
+// Generate-from-prompt is off unless VITE_FEATURE_GENERATE=true at build time.
+const GENERATE_ENABLED = import.meta.env.VITE_FEATURE_GENERATE === "true";
 
 export default function App() {
   const { getToken, isSignedIn, isLoaded } = useAuth();
@@ -121,6 +125,18 @@ export default function App() {
                 Rewrite
               </span>
             </button>
+            {GENERATE_ENABLED && (
+              <button
+                onClick={() => setTab("generate")}
+                className={`flex-shrink-0 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                  tab === "generate"
+                    ? "bg-surface-0 text-brand-600 shadow-sm"
+                    : "text-ink-500 hover:text-ink-700"
+                }`}
+              >
+                <span className="flex items-center gap-2 whitespace-nowrap">Generate</span>
+              </button>
+            )}
             <button
               onClick={() => setTab("document")}
               className={`flex-shrink-0 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
@@ -176,7 +192,7 @@ export default function App() {
                   onRewrite={() => rewriteText()}
                   isChecking={isChecking}
                   isRewriting={isRewriting}
-                  mode={tab}
+                  mode={tab === "rewrite" ? "rewrite" : "check"}
                   tone={tone}
                   onToneChange={setTone}
                   detectedTone={detectedTone}
@@ -203,6 +219,10 @@ export default function App() {
                   onReplace={(newText) => setText(newText)}
                   error={rewriteError}
                 />
+              ) : tab === "generate" ? (
+                <GeneratePanel onInsert={(generated) => setText(text.trim() ? `${text.trimEnd()}
+
+${generated}` : generated)} />
               ) : tab === "document" ? (
                 <DocumentChecker />
               ) : (

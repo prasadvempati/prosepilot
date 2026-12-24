@@ -928,7 +928,7 @@ function mergeAllIssues(ruleIssues: GrammarIssue[], localModelIssues: GrammarIss
 
 // DeepSeek call with extended timeout for rewrites (rewrite prompts are much larger:
 // tone descriptions, fact protection, glossary instruction, 3 alternatives + JSON)
-async function callDeepSeekForRewrite(messages: Array<{ role: string; content: string }>, model = "deepseek-chat"): Promise<string> {
+export async function callDeepSeekForRewrite(messages: Array<{ role: string; content: string }>, model = "deepseek-chat"): Promise<string> {
   const response = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
     method: "POST",
     headers: {

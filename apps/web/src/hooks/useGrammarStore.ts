@@ -40,7 +40,7 @@ export function setTokenGetter(getter: () => Promise<string | null>) {
   tokenGetter = getter;
 }
 
-async function authHeaders(): Promise<Record<string, string>> {
+export async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (tokenGetter) {
     const token = await tokenGetter();

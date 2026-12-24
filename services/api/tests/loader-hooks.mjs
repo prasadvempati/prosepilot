@@ -3,7 +3,7 @@
  * Only touches relative imports ending in .js; everything else passes through.
  * Also handles bare specifiers for packages with non-standard entry points.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
@@ -11,16 +11,21 @@ function getRepoRoot() {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 }
 
+// A subpath can name a folder (e.g. drizzle-orm/postgres-js), which has an index.js inside.
+function asFile(p) {
+  return statSync(p).isDirectory() ? path.join(p, "index.js") : p;
+}
+
 function tryResolvePackage(subpath) {
   const repoRoot = getRepoRoot();
   const target = path.join(repoRoot, "node_modules", subpath);
   if (existsSync(target)) {
-    return { shortCircuit: true, url: pathToFileURL(target).href };
+    return { shortCircuit: true, url: pathToFileURL(realpathSync(asFile(target))).href };
   }
   // Also check workspace node_modules
   const wsTarget = path.join(repoRoot, "services", "api", "node_modules", subpath);
   if (existsSync(wsTarget)) {
-    return { shortCircuit: true, url: pathToFileURL(wsTarget).href };
+    return { shortCircuit: true, url: pathToFileURL(realpathSync(asFile(wsTarget))).href };
   }
   return null;
 }
