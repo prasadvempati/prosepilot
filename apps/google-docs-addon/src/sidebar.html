@@ -105,7 +105,8 @@
           <div class="actions">
             <button class="btn btn-primary" onclick="acceptFix(${i})">Accept</button>
             ${issue.count > 1 ? '<button class="btn btn-primary" onclick="acceptAll(' + i + ')">Accept all (' + issue.count + ')</button>' : ''}
-            <button class="btn btn-secondary" onclick="clarifyIssue(${i})">Clarify</button>
+            <button class="btn btn-secondary" onclick="clarifyIssue(${i}, 'light')">Clarify</button>
+            <button class="btn btn-secondary" onclick="clarifyIssue(${i}, 'strong')">Rewrite more</button>
             <button class="btn btn-secondary" onclick="ignoreIssue(${i})">Ignore</button>
           </div>
         </div>
@@ -197,7 +198,7 @@
         .ignoreWord(issue.original);
     }
 
-    function clarifyIssue(i) {
+    function clarifyIssue(i, strength) {
       const issue = currentIssues[i];
       const card = document.getElementById('issue-' + i);
       const buttons = card.querySelectorAll('button');
@@ -216,7 +217,7 @@
           buttons.forEach(b => { b.disabled = false; });
           setStatus('Could not clarify this sentence: ' + error.message);
         })
-        .clarifyAround(issue.original);
+        .clarifyAround(issue.original, strength || 'light');
     }
 
     function showClarified(i, sentence, clarified) {

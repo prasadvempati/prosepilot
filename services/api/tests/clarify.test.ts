@@ -37,3 +37,16 @@ test("clarify: anonymous request is rejected with 401", async () => {
     else process.env.CLERK_SECRET_KEY = previous;
   }
 });
+
+test("clarify: unknown strength is rejected", async () => {
+  const previous = process.env.CLERK_SECRET_KEY;
+  delete process.env.CLERK_SECRET_KEY;
+  try {
+    const f = await app();
+    const res = await f.inject({ method: "POST", url: "/v1/clarify", payload: { text: "hello there", strength: "extreme" } });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().error, "INVALID_STRENGTH");
+  } finally {
+    if (previous !== undefined) process.env.CLERK_SECRET_KEY = previous;
+  }
+});

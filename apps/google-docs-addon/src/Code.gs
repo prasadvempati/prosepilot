@@ -315,7 +315,7 @@ function hasApiKey() {
  * Finds the whole sentence that contains original, rewrites it for clarity via the API, and
  * returns both. Called from the sidebar Clarify button. Returns { ok, sentence, clarified } or { ok:false, message }.
  */
-function clarifyAround(original) {
+function clarifyAround(original, strength) {
   const body = DocumentApp.getActiveDocument().getBody().getText();
   const at = body.indexOf(original);
   if (!original || at < 0) {
@@ -334,7 +334,7 @@ function clarifyAround(original) {
   const response = UrlFetchApp.fetch(`${API_BASE}/v1/clarify`, {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ text: sentence }),
+    payload: JSON.stringify({ text: sentence, strength: strength === 'strong' ? 'strong' : 'light' }),
     muteHttpExceptions: true,
     headers: { 'Authorization': `Bearer ${getAuthToken()}` },
   });
