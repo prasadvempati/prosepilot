@@ -32,7 +32,7 @@ const tiers = [
   {
     name: "Individual",
     tagline: "For professionals who write daily",
-    price: "$7",
+    price: "$5",
     priceSub: "/month",
     cta: { text: "Upgrade to Pro", href: "", style: "btn-glow" as const, disabled: false, action: "upgrade" as const },
     highlight: true,
