@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import { verifyRequest } from "../middleware/auth.js";
+import { ensureUserRow } from "../lib/users.js";
 import { db } from "../db/index.js";
 import { organizations, users, memberships } from "../db/schema.js";
 
@@ -24,6 +25,7 @@ export async function billingRoutes(app: FastifyInstance) {
     // Payments must belong to an account, or the webhook cannot upgrade anyone.
     const clerkId: string | null = (req as any).auth?.userId ?? null;
     if (!clerkId) return reply.code(401).send({ error: "SIGN_IN_REQUIRED", message: "Sign in to upgrade" });
+    await ensureUserRow(clerkId);
 
     try {
       const session = await s.checkout.sessions.create({
@@ -94,6 +96,8 @@ export async function billingRoutes(app: FastifyInstance) {
           const userId = session.metadata?.userId;
           const stripeCustomerId = session.customer as string;
           if (userId && stripeCustomerId) {
+            // The user row may not exist yet if the Clerk webhook never created it.
+            await ensureUserRow(userId);
             const [user] = await db.select().from(users).where(eq(users.clerkId, userId)).limit(1);
             if (user) {
               // A subscriber without a team gets their own organization, so Pro status has somewhere to live.
