@@ -326,7 +326,8 @@ function clarifyAround(original, strength) {
     if ('.!?\n'.indexOf(body.charAt(k)) >= 0) { start = k + 1; break; }
   }
   let end = body.length - 1;
-  for (let k = at + original.length; k < body.length; k++) {
+  // Start at the last character of the pasted text, so its own full stop ends the sentence.
+  for (let k = at + original.length - 1; k < body.length; k++) {
     if ('.!?\n'.indexOf(body.charAt(k)) >= 0) { end = k; break; }
   }
   const sentence = body.slice(start, end + 1).trim();
