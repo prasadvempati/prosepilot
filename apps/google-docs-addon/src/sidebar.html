@@ -52,7 +52,10 @@
     <div id="status" class="status ready">Ready to check</div>
     
     <button id="checkBtn" class="btn btn-primary" onclick="google.script.run.withSuccessHandler(onCheckSuccess).withFailureHandler(onCheckError).checkDocument()">Check Document</button>
-    <button class="btn btn-secondary" style="margin-top:8px;" onclick="clarifyCursor('light')">Clarify current sentence</button>
+    <div style="margin-top:12px;">
+      <textarea id="clarifyInput" rows="3" placeholder="Paste a sentence from your document here" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px;box-sizing:border-box;"></textarea>
+      <button class="btn btn-secondary" style="margin-top:6px;" onclick="clarifyTyped('light')">Clarify this sentence</button>
+    </div>
     
     <div id="loading" style="display:none;">Checking document...</div>
     
@@ -294,8 +297,13 @@
     let cursorSentence = '';
     let cursorClarified = '';
 
-    function clarifyCursor(strength) {
-      setStatus('Rewriting the sentence at your cursor...');
+    function clarifyTyped(strength) {
+      const text = document.getElementById('clarifyInput').value;
+      if (!text.trim()) {
+        setStatus('Paste a sentence from your document into the box first.');
+        return;
+      }
+      setStatus('Rewriting the sentence...');
       google.script.run
         .withSuccessHandler(result => {
           if (!result || !result.ok) {
@@ -305,7 +313,7 @@
           showCursorClarified(result.sentence, result.clarified);
         })
         .withFailureHandler(error => setStatus('Could not clarify the sentence: ' + error.message))
-        .clarifyAtCursor(strength || 'light');
+        .clarifyText(text, strength || 'light');
     }
 
     function showCursorClarified(sentence, clarified) {

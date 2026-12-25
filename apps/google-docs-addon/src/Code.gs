@@ -506,26 +506,14 @@ function openUrl(url) {
 }
 
 /**
- * Rewrites the sentence where the cursor is, even when the checker found nothing. Uses the
- * word at the cursor to locate the sentence. Returns { ok, sentence, clarified } or { ok:false, message }.
+ * Rewrites the sentence that contains the text the user pasted into the sidebar. The text must
+ * appear in the document. Returns { ok, sentence, clarified } or { ok:false, message }.
  */
-function clarifyAtCursor(strength) {
-  const doc = DocumentApp.getActiveDocument();
-  const cursor = doc.getCursor();
-  const element = cursor ? cursor.getElement() : null;
-  if (!element || element.getType() !== DocumentApp.ElementType.TEXT) {
-    return { ok: false, message: 'Click inside the sentence you want to clarify, then try again.' };
+function clarifyText(text, strength) {
+  const typed = String(text || '').trim();
+  if (!typed) {
+    return { ok: false, message: 'Paste a sentence from your document into the box first.' };
   }
-  const text = element.asText().getText();
-  const at = Math.min(cursor.getOffset(), text.length);
-  let s = at;
-  let e = at;
-  while (s > 0 && /[A-Za-z']/.test(text.charAt(s - 1))) s--;
-  while (e < text.length && /[A-Za-z']/.test(text.charAt(e))) e++;
-  const word = text.slice(s, e).trim();
-  if (!word) {
-    return { ok: false, message: 'Click on a word inside the sentence you want to clarify.' };
-  }
-  return clarifyAround(word, strength);
+  return clarifyAround(typed, strength);
 }
 
