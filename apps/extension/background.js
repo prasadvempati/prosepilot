@@ -131,7 +131,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "checkInline") {
-    handleCheckInline(message.text, sendResponse, !!message.lightweight);
+    handleCheckInline(message.text, sendResponse, !!message.lightweight, sender);
     return true;
   }
 
@@ -368,7 +368,7 @@ function finalizeIssues(issues, text) {
   return out;
 }
 
-async function handleCheckInline(text, sendResponse, lightweight = false) {
+async function handleCheckInline(text, sendResponse, lightweight = false, sender = null) {
   try {
     // Cache check — don't re-check same text. Namespaced by lightweight/full so a fast
     // rule+LanguageTool-only result can never be handed back to satisfy a later request
@@ -441,11 +441,13 @@ async function handleCheckInline(text, sendResponse, lightweight = false) {
     setTimeout(() => inlineCache.delete(cacheKey), 60000);
 
     // Update badge for the sender's tab
-    if (sender.tab?.id) {
+    if (sender?.tab?.id) {
       updateTabBadge(sender.tab.id, issues.length);
     }
     sendResponse({ issues });
   } catch (err) {
+    // Logged so a silent failure here shows up in the service worker console.
+    console.error("[ProsePilot] checkInline failed:", err);
     sendResponse({ issues: [] });
   }
 }

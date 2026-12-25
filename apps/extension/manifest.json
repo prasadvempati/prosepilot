@@ -36,7 +36,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["onboarding.html"],
+      "resources": ["onboarding.html", "lib/offline-grammar-worker.js"],
       "matches": ["<all_urls>"]
     }
   ]
