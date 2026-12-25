@@ -342,6 +342,7 @@
       google.script.run
         .withSuccessHandler(result => {
           if (result && result.ok) {
+            document.getElementById('clarifyInput').value = '';
             setStatus('Sentence updated. Checking again...');
             refreshIssues();
           } else {
