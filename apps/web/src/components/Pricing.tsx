@@ -176,7 +176,7 @@ function UpgradeButton({ signedIn, className }: { signedIn: boolean; className: 
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/v1/billing/checkout", { method: "POST", headers: await authHeaders() });
+      const res = await fetch("/v1/billing/checkout", { method: "POST", headers: await authHeaders(), body: "{}" });
       const data = await res.json();
       if (!res.ok || !data.url) {
         setError(data.message || "Could not start checkout. Try again.");
