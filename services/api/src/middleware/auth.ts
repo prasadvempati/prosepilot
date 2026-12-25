@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { verifyToken } from "@clerk/backend";
+import { API_KEY_PREFIX, clerkIdForApiKey } from "../lib/apiKeys.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -31,6 +32,11 @@ export async function verifyRequest(
   }
 
   const token = header.slice(7);
+  // Personal API keys (Google Docs add-on) are checked against the database, not Clerk.
+  if (token.startsWith(API_KEY_PREFIX)) {
+    request.auth = { userId: await clerkIdForApiKey(token) };
+    return;
+  }
   try {
     const payload = await verifyToken(token, {
       secretKey: process.env.CLERK_SECRET_KEY!,
