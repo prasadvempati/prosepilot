@@ -334,7 +334,7 @@ function clarifyAround(original, strength) {
   const response = UrlFetchApp.fetch(`${API_BASE}/v1/clarify`, {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ text: sentence, strength: strength === 'strong' ? 'strong' : 'light' }),
+    payload: JSON.stringify({ text: sentence, strength: strength === 'strong' ? 'strong' : 'light', context: body.slice(Math.max(0, start - 300), start).trim() }),
     muteHttpExceptions: true,
     headers: { 'Authorization': `Bearer ${getAuthToken()}` },
   });

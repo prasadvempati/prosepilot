@@ -18,7 +18,8 @@ export async function clarifyRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: "SIGN_IN_REQUIRED", message: "Sign in to use Clarify" });
     }
 
-    const { text, strength = "light" } = (request.body ?? {}) as any;
+    const { text, strength = "light", context = "" } = (request.body ?? {}) as any;
+    const contextText = typeof context === "string" ? context.slice(0, 500) : "";
     if (strength !== "light" && strength !== "strong") {
       return reply.status(400).send({ error: "INVALID_STRENGTH", message: "strength must be light or strong" });
     }
@@ -57,7 +58,7 @@ export async function clarifyRoutes(app: FastifyInstance) {
       }
 
       const startedAt = Date.now();
-      const clarified = await clarifySentence(text.trim(), strength);
+      const clarified = await clarifySentence(text.trim(), strength, contextText);
 
       // Record usage for signed-in users: sentence plus rewritten characters.
       if (userDbId) {
