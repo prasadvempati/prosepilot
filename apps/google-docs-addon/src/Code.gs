@@ -190,6 +190,9 @@ function dedupeIssues(issues) {
   (issues || []).forEach((issue) => {
     // A suggestion that changes nothing is not an issue.
     if (!issue.original || issue.original === issue.replacement) return;
+    // A suggestion that spans two sentences would merge them, so it is dropped.
+    const inner = String(issue.original).trim().slice(0, -1);
+    if (inner.indexOf('.') >= 0 || inner.indexOf('!') >= 0 || inner.indexOf('?') >= 0) return;
     // Words the user chose to ignore are never flagged again.
     if (ignored.indexOf(String(issue.original).trim().toLowerCase()) >= 0) return;
     // Issues inside a sentence the user accepted from Clarify are not shown again.
