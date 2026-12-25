@@ -92,7 +92,18 @@ export async function billingRoutes(app: FastifyInstance) {
           if (userId && stripeCustomerId) {
             const [user] = await db.select().from(users).where(eq(users.clerkId, userId)).limit(1);
             if (user) {
-              const [membership] = await db.select().from(memberships).where(eq(memberships.userId, user.id)).limit(1);
+              // A subscriber without a team gets their own organization, so Pro status has somewhere to live.
+              let [membership] = await db.select().from(memberships).where(eq(memberships.userId, user.id)).limit(1);
+              if (!membership) {
+                const [org] = await db
+                  .insert(organizations)
+                  .values({ name: user.displayName || user.email, plan: "free" })
+                  .returning({ id: organizations.id });
+                [membership] = await db
+                  .insert(memberships)
+                  .values({ organizationId: org.id, userId: user.id, role: "owner" })
+                  .returning();
+              }
               if (membership?.organizationId) {
                 await db
                   .update(organizations)
