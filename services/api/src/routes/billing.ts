@@ -21,6 +21,10 @@ export async function billingRoutes(app: FastifyInstance) {
     const s = getStripe();
     if (!s) return reply.code(503).send({ error: "Billing not configured" });
 
+    // Payments must belong to an account, or the webhook cannot upgrade anyone.
+    const clerkId: string | null = (req as any).auth?.userId ?? null;
+    if (!clerkId) return reply.code(401).send({ error: "SIGN_IN_REQUIRED", message: "Sign in to upgrade" });
+
     try {
       const session = await s.checkout.sessions.create({
         mode: "subscription",
@@ -31,10 +35,10 @@ export async function billingRoutes(app: FastifyInstance) {
             quantity: 1,
           },
         ],
-        success_url: `${process.env.APP_URL || "https://prosepilot.io"}/dashboard?session_id={CHECKOUT_SESSION_ID}`,
+        success_url: `${process.env.APP_URL || "https://prosepilot.io"}/?upgraded=1`,
         cancel_url: `${process.env.APP_URL || "https://prosepilot.io"}/pricing`,
         metadata: {
-          userId: (req as any).auth?.userId || "anonymous",
+          userId: clerkId,
         },
       });
 

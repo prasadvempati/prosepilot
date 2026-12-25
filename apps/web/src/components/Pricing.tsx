@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { SignInButton } from "@clerk/react";
+import { authHeaders } from "../hooks/useGrammarStore";
 
 const tiers = [
   {
@@ -32,7 +34,7 @@ const tiers = [
     tagline: "For professionals who write daily",
     price: "$7",
     priceSub: "/month",
-    cta: { text: "Coming soon", href: "", style: "btn-glow" as const, disabled: true },
+    cta: { text: "Upgrade to Pro", href: "", style: "btn-glow" as const, disabled: false, action: "upgrade" as const },
     highlight: true,
     features: {
       charsPerCheck: "100,000",
@@ -157,6 +159,47 @@ function CellValue({ value }: { value: string | boolean }) {
   return <span className="text-sm text-ink-700">{value}</span>;
 }
 
+// Starts a Stripe checkout for the Pro plan. Signed-out visitors are sent to sign in first.
+function UpgradeButton({ signedIn, className }: { signedIn: boolean; className: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!signedIn) {
+    return (
+      <SignInButton mode="modal">
+        <button className={className}>Sign in to upgrade</button>
+      </SignInButton>
+    );
+  }
+
+  const upgrade = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/v1/billing/checkout", { method: "POST", headers: await authHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setError(data.message || "Could not start checkout. Try again.");
+        setBusy(false);
+        return;
+      }
+      window.location.href = data.url;
+    } catch {
+      setError("Could not reach ProsePilot. Try again.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button onClick={upgrade} disabled={busy} className={className}>
+        {busy ? "Opening checkout..." : "Upgrade to Pro"}
+      </button>
+      {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
+    </>
+  );
+}
+
 export function Pricing({ isSignedIn, onStartWriting }: PricingProps = {}) {
   // Full comparison grid is collapsed by default — leading with a dense usage-limit spec sheet
   // (chars/check, monthly limit, checks/day across 5 tiers, all above the fold) reads like an
@@ -221,7 +264,9 @@ export function Pricing({ isSignedIn, onStartWriting }: PricingProps = {}) {
               </div>
 
               <div className="pt-4 border-t border-surface-200">
-                {isSignedIn && tier.cta.href === "/signup" && onStartWriting ? (
+                {(tier.cta as { action?: string }).action === "upgrade" ? (
+                  <UpgradeButton signedIn={!!isSignedIn} className={`w-full ${tier.cta.style} py-2.5 text-sm`} />
+                ) : isSignedIn && tier.cta.href === "/signup" && onStartWriting ? (
                   <button onClick={onStartWriting} className={`w-full ${tier.cta.style} py-2.5 text-sm`}>
                     Go to editor
                   </button>
