@@ -1861,7 +1861,7 @@ if (!window.__prosepilot_bridge_installed) {
         font-size:13px;min-width:280px;max-width:360px;
       ">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span style="color:#6366f1;font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:0.5px;">${escapeHtml(issue.category)}</span>
+          <span style="color:#6366f1;font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:0.5px;">${escapeHtml(issue.category)}${issue.count > 1 ? ' &times;' + issue.count : ''}</span>
           <button class="prosepilot-close" style="background:none;border:none;cursor:pointer;color:#9ca3af;font-size:18px;padding:0;line-height:1;">&times;</button>
         </div>
         <div style="margin-bottom:8px;">
@@ -1880,6 +1880,7 @@ if (!window.__prosepilot_bridge_installed) {
             background:#f3f4f6;color:#374151;font-size:12px;font-weight:500;cursor:pointer;
           ">Skip</button>
         </div>
+        ${issue.count > 1 ? '<button class="prosepilot-accept-all" style="width:100%;padding:7px 12px;border:none;border-radius:6px;background:#047857;color:white;font-size:12px;font-weight:500;cursor:pointer;margin-bottom:6px;">Accept all (' + issue.count + ')</button>' : ''}
         <button class="prosepilot-ignore" style="
           width:100%;padding:5px 8px;border:none;background:none;
           color:#9ca3af;font-size:11px;cursor:pointer;text-decoration:underline;
@@ -1925,6 +1926,21 @@ if (!window.__prosepilot_bridge_installed) {
       }
       hidePopup();
     });
+    // Accept all: replaces every occurrence of this suggestion in the editable text.
+    const acceptAllButton = popup.querySelector(".prosepilot-accept-all");
+    if (acceptAllButton) {
+      acceptAllButton.addEventListener("click", () => {
+        const current = getElementText(editableEl);
+        if (!current.includes(issue.original)) {
+          hidePopup();
+          showToast("Text changed — re-checking...");
+          return;
+        }
+        setElementText(editableEl, current.split(issue.original).join(issue.replacement));
+        hidePopup();
+        showToast("Fixed " + issue.count + " occurrence" + (issue.count === 1 ? "" : "s") + ".");
+      });
+    }
     popup.querySelector(".prosepilot-accept").addEventListener("click", async () => {
       // Suppress the MutationObserver's own re-check for the DOM edit below — we're about
       // to patch offsets and re-render locally instead of paying for a full re-check.

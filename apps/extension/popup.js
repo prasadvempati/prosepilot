@@ -179,18 +179,47 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // Report issue button
-  reportIssueBtn.addEventListener("click", () => {
-    const issue = currentIssues.find(i => i.status === "pending");
+  reportIssueBtn.addEventListener("click", async () => {
+    const issue = currentIssues.find(i => i.status === "pending") || currentIssues[0];
     if (!issue) {
-      status.textContent = "No pending issues to report";
+      status.textContent = "No issues to report";
       status.className = "status info";
       return;
     }
-    // Open a pre-filled GitHub issue or email
-    const body = `**Issue Type:** Incorrect suggestion\n\n**Original:** \`${issue.original}\`\n**Suggested:** \`${issue.replacement}\`\n**Rule:** ${issue.rule}\n**Category:** ${issue.category}\n\n**Context:** ${issue.explanation}`;
-    const url = `https://github.com/prasadvempati/prosepilot/issues/new?title=${encodeURIComponent("Incorrect suggestion: " + issue.original)}&body=${encodeURIComponent(body)}`;
-    chrome.tabs.create({ url });
+    // Sends the report to ProsePilot, so wrong suggestions can be reviewed.
+    try {
+      const stored = await chrome.storage.local.get(["prosepilotApiKey", "clerkToken", "prosepilot_clerk_token"]);
+      const token = stored.prosepilotApiKey || stored.clerkToken || stored.prosepilot_clerk_token || null;
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      const res = await fetch("https://prosepilot.io/v1/feedback", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ category: issue.category, rule: issue.rule, action: "reported", client: "extension" }),
+      });
+      status.textContent = res.ok ? "Thanks, the report was sent." : "Could not send the report. Try again later.";
+      status.className = res.ok ? "status ready" : "status error";
+    } catch (err) {
+      status.textContent = "Could not reach ProsePilot to send the report.";
+      status.className = "status error";
+    }
   });
+
+  // Personal key for the Google Docs add-on and the extension. Saved only on this computer.
+  const saveKeyBtn = document.getElementById("saveKeyBtn");
+  if (saveKeyBtn) {
+    saveKeyBtn.addEventListener("click", async () => {
+      const value = document.getElementById("apiKeyInput").value.trim();
+      const keyStatus = document.getElementById("keyStatus");
+      if (!value.startsWith("pp_")) {
+        keyStatus.textContent = "That does not look like a ProsePilot key. It starts with pp_.";
+        return;
+      }
+      await chrome.storage.local.set({ prosepilotApiKey: value });
+      document.getElementById("apiKeyInput").value = "";
+      keyStatus.textContent = "Key saved.";
+    });
+  }
 
   // Privacy policy link - open in new tab
   privacyPolicyLink.addEventListener("click", (e) => {
@@ -354,7 +383,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       if (data.issues && data.issues.length > 0) {
         currentIssues = data.issues.map((issue, i) => ({ ...issue, id: i, status: "pending" }));
-        status.textContent = `Found ${data.issues.length} issue(s) — accept or reject each`;
+        const byType = {};
+        data.issues.forEach(i => { byType[i.category] = (byType[i.category] || 0) + 1; });
+        status.textContent = `${data.issues.length} issue(s): ` + Object.keys(byType).map(k => byType[k] + " " + k).join(", ") + " — accept or reject each";
         status.className = "status info";
         acceptAllBtn.style.display = "block";
         renderIssues();

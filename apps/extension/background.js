@@ -322,6 +322,52 @@ async function handleApplyFix(original, replacement, sendResponse) {
 const inlineCache = new Map();
 const INLINE_CACHE_MAX = 500;
 
+// Bearer token for API calls: the personal key from Settings first, then the sign-in token.
+async function getBearerToken() {
+  const stored = await chrome.storage.local.get(["prosepilotApiKey", "clerkToken", "prosepilot_clerk_token"]);
+  return stored.prosepilotApiKey || stored.clerkToken || stored.prosepilot_clerk_token || null;
+}
+
+// Brand names always get their correct capitals. Repeated identical suggestions are counted.
+const BRAND_TERMS = { prosepilot: "ProsePilot", adara: "Adara", grammarly: "Grammarly", deepseek: "DeepSeek", languagetool: "LanguageTool" };
+
+function finalizeIssues(issues, text) {
+  const B = String.fromCharCode(92);
+  const kept = (issues || []).filter((issue) => {
+    if (!issue.original || issue.original === issue.replacement) return false;
+    // A suggestion spanning two sentences would merge them, so it is dropped.
+    const inner = String(issue.original).trim().slice(0, -1);
+    if (inner.indexOf(".") >= 0 || inner.indexOf("!") >= 0 || inner.indexOf("?") >= 0) return false;
+    // A split brand name ("prose pilot") is never a correct suggestion.
+    const canonical = BRAND_TERMS[String(issue.original).toLowerCase().split(" ").join("")];
+    return !(canonical && issue.replacement !== canonical);
+  });
+  const found = [];
+  const splitRe = new RegExp(B + "bprose[ ]+pilot" + B + "b", "gi");
+  let sm;
+  while ((sm = splitRe.exec(text)) !== null) {
+    found.push({ id: "brand_" + found.length, original: sm[0], replacement: "ProsePilot", category: "spelling", explanation: "Brand name: write it as one word, ProsePilot.", startUtf16: sm.index, confidence: 0.99, safeAuto: false });
+  }
+  Object.keys(BRAND_TERMS).forEach((key) => {
+    const re = new RegExp(B + "b" + key + B + "b", "gi");
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] !== BRAND_TERMS[key]) {
+        found.push({ id: "brand_" + found.length, original: m[0], replacement: BRAND_TERMS[key], category: "spelling", explanation: "Brand name: write it as " + BRAND_TERMS[key] + ".", startUtf16: m.index, confidence: 0.99, safeAuto: false });
+      }
+    }
+  });
+  const byKey = {};
+  const out = [];
+  kept.concat(found).forEach((issue) => {
+    const key = issue.original + "|" + issue.replacement;
+    if (byKey[key]) { byKey[key].count += issue.count || 1; return; }
+    byKey[key] = Object.assign({}, issue, { count: 1 });
+    out.push(byKey[key]);
+  });
+  return out;
+}
+
 async function handleCheckInline(text, sendResponse, lightweight = false) {
   try {
     // Cache check — don't re-check same text. Namespaced by lightweight/full so a fast
@@ -337,7 +383,7 @@ async function handleCheckInline(text, sendResponse, lightweight = false) {
     let issues = [];
     let prosePilotSucceeded = false;
     try {
-      const { clerkToken } = await chrome.storage.local.get("clerkToken");
+      const clerkToken = await getBearerToken();
       const headers = { "Content-Type": "application/json" };
       if (clerkToken) headers["Authorization"] = `Bearer ${clerkToken}`;
 
@@ -385,6 +431,7 @@ async function handleCheckInline(text, sendResponse, lightweight = false) {
     }
 
     // Cache for 60 seconds
+    issues = finalizeIssues(issues, text);
     inlineCache.set(cacheKey, issues);
     if (inlineCache.size > INLINE_CACHE_MAX) {
       // Evict oldest entry
@@ -409,7 +456,7 @@ async function handleCheckInline(text, sendResponse, lightweight = false) {
 // check, so there's no repeat-request volume worth caching and no stale-result risk to avoid.
 async function handleRewriteText(text, tone, sendResponse) {
   try {
-    const { clerkToken } = await chrome.storage.local.get("clerkToken");
+    const clerkToken = await getBearerToken();
     const headers = { "Content-Type": "application/json" };
     if (clerkToken) headers["Authorization"] = `Bearer ${clerkToken}`;
 

@@ -15,6 +15,7 @@ import { teamRoutes } from "./routes/team.js";
 import { generateRoutes } from "./routes/generate.js";
 import { clarifyRoutes } from "./routes/clarify.js";
 import { apiKeyRoutes } from "./routes/api-keys.js";
+import { feedbackRoutes } from "./routes/feedback.js";
 import { warmUpLocalModel } from "./engine/localGrammarModel.js";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
@@ -109,6 +110,7 @@ await app.register(teamRoutes);
 await app.register(generateRoutes);
 await app.register(clarifyRoutes);
 await app.register(apiKeyRoutes);
+await app.register(feedbackRoutes);
 
 // --- Serve Frontend & SPA Fallback ---
 
