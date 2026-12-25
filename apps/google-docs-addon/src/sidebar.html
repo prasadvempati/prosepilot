@@ -331,9 +331,17 @@
         '<div class="explanation">Rewrites the whole sentence. Check that it still says what you mean.</div>' +
         '<div class="actions">' +
         '<button class="btn btn-primary" onclick="acceptCursorClarified()">Accept sentence</button>' +
-        '<button class="btn btn-secondary" onclick="refreshIssues()">Cancel</button>' +
+        '<button class="btn btn-secondary" onclick="cancelCursorClarify()">Cancel</button>' +
         '</div></div>';
       setStatus('Review the rewritten sentence.');
+    }
+
+    // Cancel drops the pasted sentence and the rewrite, then shows the normal check result.
+    function cancelCursorClarify() {
+      document.getElementById('clarifyInput').value = '';
+      cursorSentence = '';
+      cursorClarified = '';
+      refreshIssues();
     }
 
     function acceptCursorClarified() {
