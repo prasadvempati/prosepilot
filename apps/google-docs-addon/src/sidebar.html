@@ -52,6 +52,7 @@
     <div id="status" class="status ready">Ready to check</div>
     
     <button id="checkBtn" class="btn btn-primary" onclick="google.script.run.withSuccessHandler(onCheckSuccess).withFailureHandler(onCheckError).checkDocument()">Check Document</button>
+    <button class="btn btn-secondary" style="margin-top:8px;" onclick="clarifyCursor('light')">Clarify current sentence</button>
     
     <div id="loading" style="display:none;">Checking document...</div>
     
@@ -288,6 +289,63 @@
           setStatus('Could not apply this fix: ' + error.message);
         })
         .applyFixAll(issue.original, issue.replacement, issue.count);
+    }
+
+    let cursorSentence = '';
+    let cursorClarified = '';
+
+    function clarifyCursor(strength) {
+      setStatus('Rewriting the sentence at your cursor...');
+      google.script.run
+        .withSuccessHandler(result => {
+          if (!result || !result.ok) {
+            setStatus((result && result.message) || 'Could not clarify the sentence.');
+            return;
+          }
+          showCursorClarified(result.sentence, result.clarified);
+        })
+        .withFailureHandler(error => setStatus('Could not clarify the sentence: ' + error.message))
+        .clarifyAtCursor(strength || 'light');
+    }
+
+    function showCursorClarified(sentence, clarified) {
+      cursorSentence = sentence;
+      cursorClarified = clarified;
+      const container = document.getElementById('results');
+      container.style.display = 'block';
+      container.innerHTML = '<div class="issue" id="cursor-clarify">' +
+        '<span class="category">clarity</span>' +
+        '<span class="original">' + escapeHtml(sentence) + '</span>' +
+        '<span class="arrow">&rarr;</span>' +
+        '<span class="replacement">' + escapeHtml(clarified) + '</span>' +
+        '<div class="explanation">Rewrites the whole sentence. Check that it still says what you mean.</div>' +
+        '<div class="actions">' +
+        '<button class="btn btn-primary" onclick="acceptCursorClarified()">Accept sentence</button>' +
+        '<button class="btn btn-secondary" onclick="refreshIssues()">Cancel</button>' +
+        '</div></div>';
+      setStatus('Review the rewritten sentence.');
+    }
+
+    function acceptCursorClarified() {
+      const card = document.getElementById('cursor-clarify');
+      if (!card) return;
+      const buttons = card.querySelectorAll('button');
+      buttons.forEach(b => { b.disabled = true; });
+      google.script.run
+        .withSuccessHandler(result => {
+          if (result && result.ok) {
+            setStatus('Sentence updated. Checking again...');
+            refreshIssues();
+          } else {
+            buttons.forEach(b => { b.disabled = false; });
+            setStatus((result && result.message) || 'Could not update the sentence.');
+          }
+        })
+        .withFailureHandler(error => {
+          buttons.forEach(b => { b.disabled = false; });
+          setStatus('Could not update the sentence: ' + error.message);
+        })
+        .applyFix(cursorSentence, cursorClarified);
     }
 
     function escapeHtml(text) {
