@@ -4,6 +4,7 @@ import { verifyRequest } from "../middleware/auth.js";
 import { db } from "../db/index.js";
 import { apiKeys, users } from "../db/schema.js";
 import { API_KEY_PREFIX, generateApiKey, hashApiKey } from "../lib/apiKeys.js";
+import { ensureUserRow } from "../lib/users.js";
 
 const MAX_ACTIVE_KEYS = 5;
 
@@ -26,8 +27,7 @@ export async function apiKeyRoutes(app: FastifyInstance) {
     const { name } = ((request.body ?? {}) as any);
     const keyName = typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : "Google Docs add-on";
 
-    const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, clerkId)).limit(1);
-    const userId = userRows[0]?.id;
+    const userId = await ensureUserRow(clerkId);
     if (!userId) {
       return reply.status(404).send({ error: "USER_NOT_FOUND", message: "Account not found. Sign in again." });
     }
@@ -78,8 +78,7 @@ export async function apiKeyRoutes(app: FastifyInstance) {
       return reply.status(401).send({ error: "SIGN_IN_REQUIRED", message: "Sign in on prosepilot.io" });
     }
     const { id } = request.params as { id: string };
-    const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, clerkId)).limit(1);
-    const userId = userRows[0]?.id;
+    const userId = await ensureUserRow(clerkId);
     if (!userId) return reply.status(404).send({ error: "USER_NOT_FOUND", message: "Account not found" });
 
     const updated = await db
