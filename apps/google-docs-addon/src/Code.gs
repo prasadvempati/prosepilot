@@ -143,6 +143,15 @@ function applyBrandRules(issues, text) {
     return !(canonical && issue.replacement !== canonical);
   });
   const found = [];
+  // Split or spaced forms of brand names (for example "prose pilot") are flagged too.
+  const BRAND_SPLITS = [{ pattern: '\bprose\s+pilot\b', canonical: 'ProsePilot' }];
+  BRAND_SPLITS.forEach((rule) => {
+    const re = new RegExp(rule.pattern, 'gi');
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      found.push({ original: m[0], replacement: rule.canonical, category: 'spelling', explanation: 'Brand name: write it as one word, ' + rule.canonical + '.', confidence: 0.99 });
+    }
+  });
   Object.keys(BRAND_TERMS).forEach((key) => {
     const canonical = BRAND_TERMS[key];
     const re = new RegExp('\b' + key + '\b', 'gi');
