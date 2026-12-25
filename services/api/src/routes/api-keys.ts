@@ -5,6 +5,7 @@ import { db } from "../db/index.js";
 import { apiKeys, users } from "../db/schema.js";
 import { API_KEY_PREFIX, generateApiKey, hashApiKey } from "../lib/apiKeys.js";
 import { ensureUserRow } from "../lib/users.js";
+import { isProUser } from "../lib/plans.js";
 
 const MAX_ACTIVE_KEYS = 5;
 
@@ -30,6 +31,10 @@ export async function apiKeyRoutes(app: FastifyInstance) {
     const userId = await ensureUserRow(clerkId);
     if (!userId) {
       return reply.status(404).send({ error: "USER_NOT_FOUND", message: "Account not found. Sign in again." });
+    }
+
+    if (!(await isProUser(userId))) {
+      return reply.status(403).send({ error: "PLAN_REQUIRED", message: "Google Docs add-on keys are for Pro users. Upgrade on prosepilot.io." });
     }
 
     const activeRows = await db

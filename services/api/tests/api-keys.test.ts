@@ -5,12 +5,13 @@ import { eq } from "drizzle-orm";
 import { apiKeyRoutes } from "../src/routes/api-keys.ts";
 import { clerkIdForApiKey } from "../src/lib/apiKeys.ts";
 import { db } from "../src/db/index.ts";
-import { users, apiKeys } from "../src/db/schema.ts";
+import { users, apiKeys, organizations, memberships } from "../src/db/schema.ts";
 
 // Needs a real database (DATABASE_URL) and dev auth (CLERK_SECRET_KEY empty): the request
 // user is "dev-user". Creates the user row, exercises the key lifecycle, then cleans up.
 const CLERK_ID = "dev-user";
 let userDbId: string;
+let orgId: string;
 
 before(async () => {
   await db.delete(users).where(eq(users.clerkId, CLERK_ID));
@@ -19,10 +20,16 @@ before(async () => {
     .values({ clerkId: CLERK_ID, email: "api-key-test@example.invalid" })
     .returning({ id: users.id });
   userDbId = row.id;
+  // Pro status comes from the user's organization plan.
+  const [org] = await db.insert(organizations).values({ name: "api-key-test-org", plan: "pro" }).returning({ id: organizations.id });
+  orgId = org.id;
+  await db.insert(memberships).values({ organizationId: orgId, userId: userDbId });
 });
 
 after(async () => {
   await db.delete(apiKeys).where(eq(apiKeys.userId, userDbId));
+  await db.delete(memberships).where(eq(memberships.userId, userDbId));
+  await db.delete(organizations).where(eq(organizations.id, orgId));
   await db.delete(users).where(eq(users.id, userDbId));
   await (db as any).$client.end();
 });
@@ -55,6 +62,16 @@ test("api keys: create, use, list without secret, revoke", async () => {
 
   // A revoked key no longer identifies anyone
   assert.equal(await clerkIdForApiKey(key), null);
+});
+
+test("api keys: free accounts cannot create keys", async () => {
+  const f = Fastify();
+  await f.register(apiKeyRoutes);
+  await db.update(organizations).set({ plan: "free" }).where(eq(organizations.id, orgId));
+  const res = await f.inject({ method: "POST", url: "/v1/api-keys", payload: { name: "Free try" } });
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.json().error, "PLAN_REQUIRED");
+  await db.update(organizations).set({ plan: "pro" }).where(eq(organizations.id, orgId));
 });
 
 test("api keys: an unknown key identifies no one", async () => {
