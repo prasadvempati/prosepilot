@@ -79,7 +79,7 @@ function checkDocument() {
   }
 
   // The sidebar's Check button receives these and renders them (onCheckSuccess in sidebar.html).
-  return dedupeIssues(checkTextWithAPI(text));
+  return applyBrandRules(dedupeIssues(checkTextWithAPI(text)), text);
 }
 
 const IGNORED_WORDS_KEY = 'prosepilot_ignored_words';
@@ -128,6 +128,32 @@ function protectSentence(sentence) {
   list.push(text);
   PropertiesService.getUserProperties().setProperty(PROTECTED_SENTENCES_KEY, JSON.stringify(list.slice(-200)));
   return { ok: true };
+}
+
+const BRAND_TERMS = { prosepilot: 'ProsePilot', adara: 'Adara', grammarly: 'Grammarly', deepseek: 'DeepSeek', languagetool: 'LanguageTool' };
+
+/**
+ * Brand names get their correct capitals. A suggestion that splits a brand name (for example
+ * "prose pilot") is dropped, and any wrong spelling of a brand name is added as an issue.
+ */
+function applyBrandRules(issues, text) {
+  const kept = (issues || []).filter((issue) => {
+    const squashed = String(issue.original || '').replace(/\s+/g, '').toLowerCase();
+    const canonical = BRAND_TERMS[squashed];
+    return !(canonical && issue.replacement !== canonical);
+  });
+  const found = [];
+  Object.keys(BRAND_TERMS).forEach((key) => {
+    const canonical = BRAND_TERMS[key];
+    const re = new RegExp('\b' + key + '\b', 'gi');
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] !== canonical) {
+        found.push({ original: m[0], replacement: canonical, category: 'spelling', explanation: 'Brand name: write it as ' + canonical + '.', confidence: 0.99 });
+      }
+    }
+  });
+  return dedupeIssues(kept.concat(found));
 }
 
 /**
