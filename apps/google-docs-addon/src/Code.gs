@@ -137,24 +137,23 @@ const BRAND_TERMS = { prosepilot: 'ProsePilot', adara: 'Adara', grammarly: 'Gram
  * "prose pilot") is dropped, and any wrong spelling of a brand name is added as an issue.
  */
 function applyBrandRules(issues, text) {
+  // Word boundary, built from a character code so the escaping cannot be lost in editing.
+  const B = String.fromCharCode(92);
   const kept = (issues || []).filter((issue) => {
-    const squashed = String(issue.original || '').replace(/\s+/g, '').toLowerCase();
+    const squashed = String(issue.original || '').toLowerCase().split(' ').join('');
     const canonical = BRAND_TERMS[squashed];
     return !(canonical && issue.replacement !== canonical);
   });
   const found = [];
-  // Split or spaced forms of brand names (for example "prose pilot") are flagged too.
-  const BRAND_SPLITS = [{ pattern: '\bprose\s+pilot\b', canonical: 'ProsePilot' }];
-  BRAND_SPLITS.forEach((rule) => {
-    const re = new RegExp(rule.pattern, 'gi');
-    let m;
-    while ((m = re.exec(text)) !== null) {
-      found.push({ original: m[0], replacement: rule.canonical, category: 'spelling', explanation: 'Brand name: write it as one word, ' + rule.canonical + '.', confidence: 0.99 });
-    }
-  });
+  // Split form of the brand name, for example "prose pilot" with one or more spaces.
+  const splitRe = new RegExp(B + 'bprose[ ]+pilot' + B + 'b', 'gi');
+  let sm;
+  while ((sm = splitRe.exec(text)) !== null) {
+    found.push({ original: sm[0], replacement: 'ProsePilot', category: 'spelling', explanation: 'Brand name: write it as one word, ProsePilot.', confidence: 0.99 });
+  }
   Object.keys(BRAND_TERMS).forEach((key) => {
     const canonical = BRAND_TERMS[key];
-    const re = new RegExp('\b' + key + '\b', 'gi');
+    const re = new RegExp(B + 'b' + key + B + 'b', 'gi');
     let m;
     while ((m = re.exec(text)) !== null) {
       if (m[0] !== canonical) {
@@ -165,7 +164,7 @@ function applyBrandRules(issues, text) {
   // Brand corrections are not hidden by the ignore list, which only applies to ordinary words.
   const seen = {};
   return kept.concat(found).filter((issue) => {
-    const key = issue.original + "|" + issue.replacement;
+    const key = issue.original + '|' + issue.replacement;
     if (seen[key]) return false;
     seen[key] = true;
     return true;
