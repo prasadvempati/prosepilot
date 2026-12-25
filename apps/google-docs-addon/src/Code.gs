@@ -162,7 +162,14 @@ function applyBrandRules(issues, text) {
       }
     }
   });
-  return dedupeIssues(kept.concat(found));
+  // Brand corrections are not hidden by the ignore list, which only applies to ordinary words.
+  const seen = {};
+  return kept.concat(found).filter((issue) => {
+    const key = issue.original + "|" + issue.replacement;
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  });
 }
 
 /**
