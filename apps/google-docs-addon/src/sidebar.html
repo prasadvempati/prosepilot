@@ -27,6 +27,7 @@
     .issue .replacement { color: #059669; font-weight: 500; display: block; margin-bottom: 4px; overflow-wrap: anywhere; word-break: break-word; }
     .issue .explanation { color: #6b7280; font-size: 11px; line-height: 1.4; margin-top: 4px; }
     .issue .actions { display: flex; gap: 6px; margin-top: 8px; }
+    .count { color: #6b7280; font-weight: 600; margin-left: 6px; }
     .summary { font-size: 12px; font-weight: 600; color: #374151; background: #eef2ff; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
     .issue .actions button { flex: 1; padding: 6px 10px; border: none; border-radius: 4px; font-size: 11px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
     .btn-accept { background: #dcfce7; color: #166534; }
@@ -96,13 +97,14 @@
 
       const cards = issues.map((issue, i) => `
         <div class="issue" id="issue-${i}" data-category="${escapeHtml(issue.category)}">
-          <span class="category">${escapeHtml(issue.category)}</span>
+          <span class="category">${escapeHtml(issue.category)}</span>${issue.count > 1 ? ' <span class="count">&times;' + issue.count + '</span>' : ''}
           <span class="original">${escapeHtml(issue.original)}</span>
           <span class="arrow">&rarr;</span>
           <span class="replacement">${escapeHtml(issue.replacement)}</span>
           <div class="explanation">${escapeHtml(issue.explanation)}</div>
           <div class="actions">
             <button class="btn btn-primary" onclick="acceptFix(${i})">Accept</button>
+            ${issue.count > 1 ? '<button class="btn btn-primary" onclick="acceptAll(' + i + ')">Accept all (' + issue.count + ')</button>' : ''}
             <button class="btn btn-secondary" onclick="clarifyIssue(${i})">Clarify</button>
             <button class="btn btn-secondary" onclick="ignoreIssue(${i})">Ignore</button>
           </div>
@@ -262,6 +264,29 @@
           setStatus('Could not update the sentence: ' + error.message);
         })
         .applyFix(sentence, clarified);
+    }
+
+    function acceptAll(i) {
+      const issue = currentIssues[i];
+      const card = document.getElementById('issue-' + i);
+      const buttons = card ? card.querySelectorAll('button') : [];
+      buttons.forEach(b => { b.disabled = true; });
+      google.script.run
+        .withSuccessHandler(result => {
+          if (result && result.ok) {
+            if (card) card.remove();
+            setStatus('Fixed ' + result.count + ' occurrence' + (result.count === 1 ? '' : 's') + '.');
+            updateSummary();
+          } else {
+            buttons.forEach(b => { b.disabled = false; });
+            setStatus((result && result.message) || 'Could not apply this fix.');
+          }
+        })
+        .withFailureHandler(error => {
+          buttons.forEach(b => { b.disabled = false; });
+          setStatus('Could not apply this fix: ' + error.message);
+        })
+        .applyFixAll(issue.original, issue.replacement, issue.count);
     }
 
     function escapeHtml(text) {

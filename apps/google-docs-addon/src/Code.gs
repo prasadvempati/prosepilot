@@ -163,12 +163,18 @@ function applyBrandRules(issues, text) {
   });
   // Brand corrections are not hidden by the ignore list, which only applies to ordinary words.
   const seen = {};
-  return kept.concat(found).filter((issue) => {
+  const byKey = {};
+  const merged = [];
+  kept.concat(found).forEach((issue) => {
     const key = issue.original + '|' + issue.replacement;
-    if (seen[key]) return false;
-    seen[key] = true;
-    return true;
+    if (byKey[key]) {
+      byKey[key].count += issue.count || 1;
+      return;
+    }
+    byKey[key] = Object.assign({ count: 1 }, issue);
+    merged.push(byKey[key]);
   });
+  return merged;
 }
 
 /**
@@ -179,19 +185,56 @@ function dedupeIssues(issues) {
   // Only sentences that are still in the document count.
   const bodyText = DocumentApp.getActiveDocument().getBody().getText();
   const protectedNow = getProtectedSentences().filter((t) => bodyText.indexOf(t) >= 0);
-  const seen = new Set();
-  return (issues || []).filter((issue) => {
+  const byKey = {};
+  const result = [];
+  (issues || []).forEach((issue) => {
+    // A suggestion that changes nothing is not an issue.
+    if (!issue.original || issue.original === issue.replacement) return;
     // Words the user chose to ignore are never flagged again.
-    if (ignored.indexOf(String(issue.original || "").trim().toLowerCase()) >= 0) return false;
+    if (ignored.indexOf(String(issue.original).trim().toLowerCase()) >= 0) return;
     // Issues inside a sentence the user accepted from Clarify are not shown again.
-    if (protectedNow.some((t) => t.indexOf(issue.original) >= 0)) return false;
-    // A suggestion that changes nothing (same wording) is not an issue.
-    if (!issue.original || issue.original === issue.replacement) return false;
+    if (protectedNow.some((t) => t.indexOf(issue.original) >= 0)) return;
+    // The same wording and fix counts as one issue, shown with how many times it appears.
     const key = issue.original + '|' + issue.replacement;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+    if (byKey[key]) {
+      byKey[key].count += 1;
+      return;
+    }
+    byKey[key] = Object.assign({}, issue, { count: 1 });
+    result.push(byKey[key]);
   });
+  return result;
+}
+
+/**
+ * Replaces every occurrence of original with replacement, up to the number the sidebar counted.
+ * Called from the sidebar Accept all button. Returns { ok, count } or { ok:false, message }.
+ */
+function applyFixAll(original, replacement, expected) {
+  if (!original) return { ok: false, message: 'Nothing to replace.' };
+  const B = String.fromCharCode(92);
+  const SPECIAL = '.*+?^${}()|[]' + B;
+  let pattern = '';
+  for (const ch of original) {
+    pattern += SPECIAL.indexOf(ch) >= 0 ? B + ch : ch;
+  }
+  const body = DocumentApp.getActiveDocument().getBody();
+  const limit = Math.min(Math.max(1, Number(expected) || 1), 100);
+  let count = 0;
+  while (count < limit) {
+    const found = body.findText(pattern);
+    if (!found) break;
+    const element = found.getElement().asText();
+    const start = found.getStartOffset();
+    const end = found.getEndOffsetInclusive();
+    element.deleteText(start, end);
+    element.insertText(start, replacement);
+    count += 1;
+  }
+  if (count === 0) {
+    return { ok: false, message: 'This text is no longer in the document. Run Check Document again.' };
+  }
+  return { ok: true, count: count };
 }
 
 /**
