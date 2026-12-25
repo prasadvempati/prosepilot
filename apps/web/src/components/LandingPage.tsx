@@ -270,6 +270,33 @@ export function LandingPage({ isSignedIn, onStartWriting }: LandingPageProps) {
       </section>
 
       {/* Pricing */}
+      <section id="features" className="py-24 bg-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-14">
+            <h2 className="text-3xl sm:text-4xl font-bold text-ink-900 mb-4">Everything you need to write better</h2>
+            <p className="text-lg text-ink-500 max-w-2xl mx-auto">Fix grammar and spelling, make a sentence clearer, and keep your own voice.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="rounded-2xl border border-surface-200 p-6">
+              <h3 className="font-semibold text-ink-900 mb-2">Grammar &amp; spelling</h3>
+              <p className="text-sm text-ink-500">Catches typos, punctuation and grammar errors as you write, with one-click fixes.</p>
+            </div>
+            <div className="rounded-2xl border border-surface-200 p-6">
+              <h3 className="font-semibold text-ink-900 mb-2">Clarify sentences</h3>
+              <p className="text-sm text-ink-500">Rewrites a whole sentence so it reads clearly, and you approve it before it changes.</p>
+            </div>
+            <div className="rounded-2xl border border-surface-200 p-6">
+              <h3 className="font-semibold text-ink-900 mb-2">Your voice kept</h3>
+              <p className="text-sm text-ink-500">The Voice Preservation score shows how much of your style stays intact.</p>
+            </div>
+            <div className="rounded-2xl border border-surface-200 p-6">
+              <h3 className="font-semibold text-ink-900 mb-2">Works where you write</h3>
+              <p className="text-sm text-ink-500">Use the web editor, the browser extension, or the Google Docs add-on.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <Pricing isSignedIn={isSignedIn} onStartWriting={onStartWriting} />
 
       {/* Footer CTA */}
