@@ -217,11 +217,19 @@
       const card = document.getElementById('issue-' + i);
       const buttons = card.querySelectorAll('button');
       buttons.forEach(b => { b.disabled = true; });
+      const sentence = card.dataset.sentence;
+      const clarified = card.dataset.clarified;
       google.script.run
         .withSuccessHandler(result => {
           if (result && result.ok) {
-            setStatus('Sentence updated. Checking again...');
-            refreshIssues();
+            // Remember the accepted sentence so its wording is not flagged again.
+            google.script.run
+              .withSuccessHandler(() => {
+                setStatus('Sentence updated.');
+                refreshIssues();
+              })
+              .withFailureHandler(() => refreshIssues())
+              .protectSentence(clarified);
           } else {
             buttons.forEach(b => { b.disabled = false; });
             setStatus((result && result.message) || 'Could not update the sentence.');
@@ -231,7 +239,7 @@
           buttons.forEach(b => { b.disabled = false; });
           setStatus('Could not update the sentence: ' + error.message);
         })
-        .applyFix(card.dataset.sentence, card.dataset.clarified);
+        .applyFix(sentence, clarified);
     }
 
     function escapeHtml(text) {

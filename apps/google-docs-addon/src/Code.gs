@@ -107,15 +107,43 @@ function ignoreWord(word) {
   return { ok: true };
 }
 
+const PROTECTED_SENTENCES_KEY = 'prosepilot_protected_sentences';
+
+/**
+ * Sentences the user accepted from Clarify. Issues inside them are not shown again while the
+ * sentence is still in the document, so an accepted rewrite is not picked apart again.
+ */
+function getProtectedSentences() {
+  try {
+    return JSON.parse(PropertiesService.getUserProperties().getProperty(PROTECTED_SENTENCES_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function protectSentence(sentence) {
+  const text = String(sentence || '').trim();
+  if (!text) return { ok: false, message: 'Nothing to protect.' };
+  const list = getProtectedSentences().filter((s) => s !== text);
+  list.push(text);
+  PropertiesService.getUserProperties().setProperty(PROTECTED_SENTENCES_KEY, JSON.stringify(list.slice(-200)));
+  return { ok: true };
+}
+
 /**
  * Removes repeated suggestions (same wording and same fix), keeping the first one.
  */
 function dedupeIssues(issues) {
   const ignored = getIgnoredWordList();
+  // Only sentences that are still in the document count.
+  const bodyText = DocumentApp.getActiveDocument().getBody().getText();
+  const protectedNow = getProtectedSentences().filter((t) => bodyText.indexOf(t) >= 0);
   const seen = new Set();
   return (issues || []).filter((issue) => {
     // Words the user chose to ignore are never flagged again.
     if (ignored.indexOf(String(issue.original || "").trim().toLowerCase()) >= 0) return false;
+    // Issues inside a sentence the user accepted from Clarify are not shown again.
+    if (protectedNow.some((t) => t.indexOf(issue.original) >= 0)) return false;
     // A suggestion that changes nothing (same wording) is not an issue.
     if (!issue.original || issue.original === issue.replacement) return false;
     const key = issue.original + '|' + issue.replacement;
