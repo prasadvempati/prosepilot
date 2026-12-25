@@ -10,6 +10,8 @@ interface HeaderProps {
   // Signed-out users keep the normal link behavior — "/" is a real, different page for them
   // (the marketing site) so a reload there is fine/expected.
   onLogoClick?: () => void;
+  // Signed-in users in the editor: go to the landing page and show pricing.
+  onPricingClick?: () => void;
   // Whether the marketing nav (Features/Pricing anchors) should show. These anchors only
   // exist in the DOM when the landing page is actually rendered — true for every signed-out
   // visitor, and also true for a signed-in visitor who is currently on the home view (they
@@ -18,7 +20,7 @@ interface HeaderProps {
   showMarketingNav?: boolean;
 }
 
-export function Header({ onLogoClick, showMarketingNav = true }: HeaderProps = {}) {
+export function Header({ onLogoClick, onPricingClick, showMarketingNav = true }: HeaderProps = {}) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isSignedIn } = useAuth();
 
@@ -48,6 +50,9 @@ export function Header({ onLogoClick, showMarketingNav = true }: HeaderProps = {
           {/* Desktop Nav — Features/Pricing anchors only exist in the DOM when the landing page
               is actually rendered (see showMarketingNav prop doc above), so gate on that rather
               than on isSignedIn directly. */}
+          {!showMarketingNav && isSignedIn && onPricingClick && (
+            <button onClick={onPricingClick} className="btn-ghost text-sm">Pricing</button>
+          )}
           {showMarketingNav && (
             <nav className="hidden md:flex items-center gap-1">
               <a href="/#features" className="btn-ghost text-sm">Features</a>

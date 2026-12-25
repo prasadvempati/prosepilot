@@ -81,6 +81,10 @@ export default function App() {
     <div className="min-h-screen bg-surface-50">
       <Header
         onLogoClick={() => setView("home")}
+        onPricingClick={() => {
+          setView("home");
+          setTimeout(() => document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" }), 150);
+        }}
         showMarketingNav={showMarketingNav}
       />
 
