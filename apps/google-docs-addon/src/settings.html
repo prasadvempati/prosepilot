@@ -54,6 +54,16 @@
     
     <!-- Privacy & Support -->
     <div class="section" style="border-top:1px solid #e5e7eb;padding-top:12px;">
+      <div class="section-title">ProsePilot key</div>
+      <p style="font-size:12px;color:#6b7280;margin-bottom:8px;">Create a key on prosepilot.io (Docs key button), then paste it here. Clarify needs it.</p>
+      <input type="password" id="apiKeyInput" placeholder="pp_..." style="width:100%;padding:6px 8px;border:1px solid #e5e7eb;border-radius:4px;font-size:12px;">
+      <div style="display:flex;gap:6px;align-items:center;margin-top:8px;">
+        <button id="saveKeyBtn" onclick="saveKey()" style="background:#6366f1;color:white;border:none;border-radius:4px;padding:6px 10px;font-size:11px;font-weight:500;cursor:pointer;">Save key</button>
+        <span id="keyStatus" style="font-size:12px;color:#6b7280;"></span>
+      </div>
+    </div>
+
+    <div class="section" style="border-top:1px solid #e5e7eb;padding-top:12px;">
       <div style="font-size:12px;font-weight:600;color:#374151;margin-bottom:8px;">Privacy & Support</div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <a id="privacyPolicyLink" href="https://prosepilot.io/privacy.html" target="_blank" style="color:#6366f1;font-size:12px;text-decoration:none;display:flex;align-items:center;gap:6px;">
@@ -137,6 +147,30 @@
       });
     }
     
+    function saveKey() {
+      const value = document.getElementById('apiKeyInput').value;
+      document.getElementById('keyStatus').textContent = 'Saving...';
+      google.script.run
+        .withSuccessHandler(result => {
+          if (result && result.ok) {
+            document.getElementById('apiKeyInput').value = '';
+            document.getElementById('keyStatus').textContent = 'Key saved.';
+          } else {
+            document.getElementById('keyStatus').textContent = (result && result.message) || 'Could not save the key.';
+          }
+        })
+        .withFailureHandler(error => {
+          document.getElementById('keyStatus').textContent = 'Could not save the key: ' + error.message;
+        })
+        .saveApiKey(value);
+    }
+
+    google.script.run
+      .withSuccessHandler(result => {
+        if (result && result.set) document.getElementById('keyStatus').textContent = 'A key is saved.';
+      })
+      .hasApiKey();
+
     function escapeHtml(text) {
       const div = document.createElement('div');
       div.textContent = text || '';

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SignInButton, SignUpButton, UserButton, useAuth } from "@clerk/react";
+import { GoogleDocsKey } from "./GoogleDocsKey";
 
 interface HeaderProps {
   // Called instead of the normal "/" navigation when a signed-in user clicks the logo.
@@ -81,6 +82,7 @@ export function Header({ onLogoClick, showMarketingNav = true }: HeaderProps = {
                 </SignUpButton>
               </>
             )}
+            {isSignedIn && <GoogleDocsKey />}
             {isSignedIn && (
               <UserButton 
                 appearance={{

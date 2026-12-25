@@ -178,13 +178,69 @@ function checkTextWithAPI(text) {
   return localGrammarCheck(text);
 }
 
+const API_KEY_PROPERTY = 'prosepilot_api_key';
+
+/**
+ * Saves the personal key from the settings page. Keys start with "pp_".
+ */
+function saveApiKey(key) {
+  const value = String(key || '').trim();
+  if (!value.startsWith('pp_')) {
+    return { ok: false, message: 'That does not look like a ProsePilot key. It starts with pp_.' };
+  }
+  PropertiesService.getUserProperties().setProperty(API_KEY_PROPERTY, value);
+  return { ok: true };
+}
+
+/**
+ * Tells the settings page whether a key is saved, without revealing it.
+ */
+function hasApiKey() {
+  return { set: !!PropertiesService.getUserProperties().getProperty(API_KEY_PROPERTY) };
+}
+
+/**
+ * Finds the whole sentence that contains original, rewrites it for clarity via the API, and
+ * returns both. Called from the sidebar Clarify button. Returns { ok, sentence, clarified } or { ok:false, message }.
+ */
+function clarifyAround(original) {
+  const body = DocumentApp.getActiveDocument().getBody().getText();
+  const at = body.indexOf(original);
+  if (!original || at < 0) {
+    return { ok: false, message: 'This text is no longer in the document. Run Check Document again.' };
+  }
+  let start = 0;
+  for (let k = at - 1; k >= 0; k--) {
+    if ('.!?\n'.indexOf(body.charAt(k)) >= 0) { start = k + 1; break; }
+  }
+  let end = body.length - 1;
+  for (let k = at + original.length; k < body.length; k++) {
+    if ('.!?\n'.indexOf(body.charAt(k)) >= 0) { end = k; break; }
+  }
+  const sentence = body.slice(start, end + 1).trim();
+
+  const response = UrlFetchApp.fetch(`${API_BASE}/v1/clarify`, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ text: sentence }),
+    muteHttpExceptions: true,
+    headers: { 'Authorization': `Bearer ${getAuthToken()}` },
+  });
+  let data = {};
+  try { data = JSON.parse(response.getContentText()); } catch (e) { /* not JSON */ }
+  if (response.getResponseCode() !== 200 || !data.text) {
+    return { ok: false, message: data.message || 'Clarify failed. Check that your ProsePilot key is saved in Settings.' };
+  }
+  return { ok: true, sentence: sentence, clarified: data.text };
+}
+
 /**
  * Gets the auth token for API calls
  */
 function getAuthToken() {
-  // Try to get stored token
+  // The personal key from Settings takes priority; the sign-in token is kept as a fallback.
   const props = PropertiesService.getUserProperties();
-  return props.getProperty('prosepilot_clerk_token') || '';
+  return props.getProperty('prosepilot_api_key') || props.getProperty('prosepilot_clerk_token') || '';
 }
 
 /**
