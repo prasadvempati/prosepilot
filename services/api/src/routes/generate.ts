@@ -1,9 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { verifyRequest } from "../middleware/auth.js";
+import { userRowsFor } from "../lib/users.js";
 import { generateFromPrompt, GENERATE_TONES } from "../engine/generate.js";
 import { db } from "../db/index.js";
-import { users, usageEvents } from "../db/schema.js";
+import { usageEvents } from "../db/schema.js";
 
 const MAX_PROMPT_CHARS = 2000;
 // Monthly limit for signed-in users, same as the grammar check (routes/check.ts).
@@ -37,7 +38,7 @@ export async function generateRoutes(app: FastifyInstance) {
       // row yet, matching the grammar check.
       let userDbId: string | null = null;
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, clerkUserId)).limit(1);
+        const userRows = await userRowsFor(clerkUserId);
         userDbId = userRows[0]?.id ?? null;
         if (userDbId) {
           const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);

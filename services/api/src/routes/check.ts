@@ -2,9 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { sql, eq, and, gte, isNull } from "drizzle-orm";
 import { checkGrammar, rewriteText, validateFactsEndpoint, detectTone, computeReadability } from "../engine/grammar.js";
 import { db } from "../db/index.js";
-import { users, usageEvents } from "../db/schema.js";
+import { usageEvents } from "../db/schema.js";
 import { getProfile } from "./voice-profile.js";
 import { verifyRequest } from "../middleware/auth.js";
+import { userRowsFor } from "../lib/users.js";
 
 export async function checkRoutes(app: FastifyInstance) {
   // POST /v1/check - Grammar, spelling, punctuation, clarity, style issues
@@ -28,7 +29,7 @@ export async function checkRoutes(app: FastifyInstance) {
 
       // Usage limit enforcement (gracefully skip if DB unavailable)
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, userId)).limit(1);
+        const userRows = await userRowsFor(userId);
         const effectiveLimit = userRows.length > 0 ? 100000 : 10000;
 
         const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -66,7 +67,7 @@ export async function checkRoutes(app: FastifyInstance) {
 
       // Record usage (fire-and-forget — don't block the response)
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, userId)).limit(1);
+        const userRows = await userRowsFor(userId);
         if (userRows.length > 0) {
           await db.insert(usageEvents).values({
             actorId: userRows[0].id,
@@ -107,7 +108,7 @@ export async function checkRoutes(app: FastifyInstance) {
 
       // Usage limit enforcement (gracefully skip if DB unavailable)
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, userId)).limit(1);
+        const userRows = await userRowsFor(userId);
         const effectiveLimit = userRows.length > 0 ? 100000 : 10000;
 
         const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -137,7 +138,7 @@ export async function checkRoutes(app: FastifyInstance) {
 
       // Record usage (fire-and-forget — don't block the response)
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, userId)).limit(1);
+        const userRows = await userRowsFor(userId);
         if (userRows.length > 0) {
           await db.insert(usageEvents).values({
             actorId: userRows[0].id,

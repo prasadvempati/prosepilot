@@ -33,3 +33,10 @@ export async function ensureUserRow(clerkId: string): Promise<string | null> {
   if (id) knownIds.set(clerkId, id);
   return id ?? null;
 }
+
+// Same shape the routes already expect from a select on users: [] when there is no signed-in user.
+export async function userRowsFor(clerkId: string): Promise<{ id: string }[]> {
+  if (!clerkId || clerkId === "anonymous") return [];
+  const id = await ensureUserRow(clerkId);
+  return id ? [{ id }] : [];
+}

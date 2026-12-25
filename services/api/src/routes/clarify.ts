@@ -1,9 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { verifyRequest } from "../middleware/auth.js";
+import { userRowsFor } from "../lib/users.js";
 import { clarifySentence } from "../engine/clarify.js";
 import { db } from "../db/index.js";
-import { users, usageEvents } from "../db/schema.js";
+import { usageEvents } from "../db/schema.js";
 
 const MAX_SENTENCE_CHARS = 1000;
 // Same monthly limit as the other AI features (routes/generate.ts, routes/check.ts).
@@ -30,7 +31,7 @@ export async function clarifyRoutes(app: FastifyInstance) {
       // user has no row yet, matching the other routes.
       let userDbId: string | null = null;
       try {
-        const userRows = await db.select({ id: users.id }).from(users).where(eq(users.clerkId, clerkUserId)).limit(1);
+        const userRows = await userRowsFor(clerkUserId);
         userDbId = userRows[0]?.id ?? null;
         if (userDbId) {
           const periodStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
