@@ -3,15 +3,15 @@ import { callDeepSeekForRewrite } from "./grammar.js";
 export type ClarifyStrength = "light" | "strong";
 
 const INSTRUCTIONS: Record<ClarifyStrength, string> = {
-  // Light: keep the author's wording and change only what is needed for clarity.
+  // Light: correct every error, keeping the author's wording wherever possible.
   light:
-    "You rewrite one sentence so it is clear, natural and grammatically correct. " +
-    "Keep the author's wording wherever possible and change only what is needed. " +
-    "Keep the same meaning. Do not add facts, names, numbers or dates.",
-  // Strong: restructure the sentence and use more precise, shorter words where they keep the meaning.
+    "You correct one sentence. Fix every grammar, spelling, punctuation and word-form error, including subject-verb agreement, " +
+    "verb forms, pronoun case, missing apostrophes and typos. Keep the author's wording wherever possible and keep the same meaning. " +
+    "Do not add facts, names, numbers or dates.",
+  // Strong: rewrite for clarity and concision, and correct every error.
   strong:
-    "You rewrite one sentence so it is as clear and concise as possible. " +
-    "You may restructure it and replace wordy phrases with a single precise word where the meaning stays the same. " +
+    "You rewrite one sentence so it is correct, clear and concise. Fix every grammar, spelling, punctuation and word-form error. " +
+    "You may restructure the sentence and replace wordy phrases with a single precise word where the meaning stays the same. " +
     "Keep the same meaning. Do not add facts, names, numbers or dates.",
 };
 
