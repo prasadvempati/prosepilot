@@ -4,7 +4,7 @@
   <base target="_top">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { width: 360px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    html, body { width: 100%; max-width: 100%; overflow-x: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     .header { background: #6366f1; color: white; padding: 16px; display: flex; align-items: center; gap: 8px; }
     .header svg { width: 20px; height: 20px; }
     .header h1 { font-size: 16px; font-weight: 600; }
@@ -19,11 +19,12 @@
     .btn-secondary { background: #f3f4f6; color: #374151; margin-top: 8px; }
     .btn-secondary:hover { background: #e5e7eb; }
     .issues { margin-top: 12px; }
-    .issue { padding: 10px; background: #f9fafb; border-radius: 6px; margin-bottom: 8px; font-size: 12px; border-left: 3px solid #6366f1; }
+    .issue { padding: 10px; background: #f9fafb; border-radius: 6px; margin-bottom: 8px; font-size: 12px; border-left: 3px solid #6366f1; overflow-wrap: anywhere; word-break: break-word; white-space: normal; max-width: 100%; }
+    .issue button { margin-top: 8px; }
     .issue .category { color: #6366f1; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; }
-    .issue .original { color: #dc2626; text-decoration: line-through; display: block; margin: 4px 0; }
+    .issue .original { color: #dc2626; text-decoration: line-through; display: block; margin: 4px 0; overflow-wrap: anywhere; word-break: break-word; }
     .issue .arrow { color: #9ca3af; }
-    .issue .replacement { color: #059669; font-weight: 500; display: block; margin-bottom: 4px; }
+    .issue .replacement { color: #059669; font-weight: 500; display: block; margin-bottom: 4px; overflow-wrap: anywhere; word-break: break-word; }
     .issue .explanation { color: #6b7280; font-size: 11px; line-height: 1.4; margin-top: 4px; }
     .issue .actions { display: flex; gap: 6px; margin-top: 8px; }
     .issue .actions button { flex: 1; padding: 6px 10px; border: none; border-radius: 4px; font-size: 11px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
@@ -80,26 +81,97 @@
       alert('Check failed: ' + error.message);
     }
     
+    let currentIssues = [];
+
     function renderIssues(issues) {
+      currentIssues = issues;
       const container = document.getElementById('results');
       container.style.display = 'block';
-      
+
       if (!issues || issues.length === 0) {
         container.innerHTML = '<div class="issue" style="background:#ecfdf5;color:#065f46;">Your text looks good!</div>';
         return;
       }
-      
-      container.innerHTML = issues.map(issue => `
-        <div class="issue">
-          <span class="category">${issue.category}</span>
+
+      container.innerHTML = issues.map((issue, i) => `
+        <div class="issue" id="issue-${i}">
+          <span class="category">${escapeHtml(issue.category)}</span>
           <span class="original">${escapeHtml(issue.original)}</span>
           <span class="arrow">&rarr;</span>
-          <span class="replacement">${issue.replacement}</span>
+          <span class="replacement">${escapeHtml(issue.replacement)}</span>
           <div class="explanation">${escapeHtml(issue.explanation)}</div>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="acceptFix(${i})">Accept</button>
+            <button class="btn btn-secondary" onclick="ignoreIssue(${i})">Ignore</button>
+          </div>
         </div>
       `).join('');
     }
-    
+
+    function acceptFix(i) {
+      const issue = currentIssues[i];
+      const button = document.querySelector('#issue-' + i + ' button');
+      if (button) { button.disabled = true; button.textContent = 'Applying...'; }
+      google.script.run
+        .withSuccessHandler(result => onFixApplied(i, result))
+        .withFailureHandler(error => {
+          if (button) { button.disabled = false; button.textContent = 'Accept'; }
+          setStatus('Could not apply this fix: ' + error.message);
+          refreshIssues();
+        })
+        .applyFix(issue.original, issue.replacement);
+    }
+
+    // Only the accepted card is removed. A full re-check calls the API and makes the list
+    // wait several seconds, so it's done only when a fix could not be applied.
+    function onFixApplied(i, result) {
+      if (result && result.ok) {
+        const card = document.getElementById('issue-' + i);
+        if (card) card.remove();
+        setStatus('Fix applied.');
+        return;
+      }
+      const button = document.querySelector('#issue-' + i + ' button');
+      if (button) { button.disabled = false; button.textContent = 'Accept'; }
+      setStatus((result && result.message) || 'Could not apply this fix.');
+      refreshIssues();
+    }
+
+    function refreshIssues() {
+      document.getElementById('loading').style.display = 'block';
+      google.script.run
+        .withSuccessHandler(onCheckSuccess)
+        .withFailureHandler(onCheckError)
+        .checkDocument();
+    }
+
+    function setStatus(message) {
+      const status = document.getElementById('status');
+      if (status) status.textContent = message;
+    }
+
+    function ignoreIssue(i) {
+      const issue = currentIssues[i];
+      const buttons = document.querySelectorAll('#issue-' + i + ' button');
+      buttons.forEach(b => { b.disabled = true; });
+      google.script.run
+        .withSuccessHandler(result => {
+          if (result && result.ok) {
+            const card = document.getElementById('issue-' + i);
+            if (card) card.remove();
+            setStatus('Ignored "' + issue.original + '". It won\'t be flagged again.');
+          } else {
+            buttons.forEach(b => { b.disabled = false; });
+            setStatus((result && result.message) || 'Could not ignore this word.');
+          }
+        })
+        .withFailureHandler(error => {
+          buttons.forEach(b => { b.disabled = false; });
+          setStatus('Could not ignore this word: ' + error.message);
+        })
+        .ignoreWord(issue.original);
+    }
+
     function escapeHtml(text) {
       const div = document.createElement('div');
       div.textContent = text || '';

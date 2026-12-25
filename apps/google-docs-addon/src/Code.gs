@@ -72,14 +72,83 @@ function createSidebarCard() {
 function checkDocument() {
   const doc = DocumentApp.getActiveDocument();
   const text = doc.getBody().getText();
-  
+
   if (!text || text.trim().length < 10) {
     showNotification('Document is too short to check');
-    return;
+    return [];
   }
-  
-  const issues = checkTextWithAPI(text);
-  showIssuesInSidebar(issues);
+
+  // The sidebar's Check button receives these and renders them (onCheckSuccess in sidebar.html).
+  return dedupeIssues(checkTextWithAPI(text));
+}
+
+const IGNORED_WORDS_KEY = 'prosepilot_ignored_words';
+
+/**
+ * Words the user chose to ignore, stored per user so they stay ignored in every document.
+ */
+function getIgnoredWordList() {
+  try {
+    return JSON.parse(PropertiesService.getUserProperties().getProperty(IGNORED_WORDS_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
+ * Adds a word to the ignore list. Called from the sidebar Ignore button.
+ */
+function ignoreWord(word) {
+  const key = String(word || '').trim().toLowerCase();
+  if (!key) return { ok: false, message: 'Nothing to ignore.' };
+  const list = getIgnoredWordList();
+  if (list.indexOf(key) < 0) list.push(key);
+  PropertiesService.getUserProperties().setProperty(IGNORED_WORDS_KEY, JSON.stringify(list));
+  return { ok: true };
+}
+
+/**
+ * Removes repeated suggestions (same wording and same fix), keeping the first one.
+ */
+function dedupeIssues(issues) {
+  const ignored = getIgnoredWordList();
+  const seen = new Set();
+  return (issues || []).filter((issue) => {
+    // Words the user chose to ignore are never flagged again.
+    if (ignored.indexOf(String(issue.original || "").trim().toLowerCase()) >= 0) return false;
+    // A suggestion that changes nothing (same wording) is not an issue.
+    if (!issue.original || issue.original === issue.replacement) return false;
+    const key = issue.original + '|' + issue.replacement;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Replaces the first occurrence of original with replacement in the document body.
+ * Called from the sidebar Accept button. Returns { ok, message }.
+ */
+function applyFix(original, replacement) {
+  if (!original) return { ok: false, message: 'Nothing to replace.' };
+  const body = DocumentApp.getActiveDocument().getBody();
+  // Escape regex special characters one by one (built from char codes, no backslash literals).
+  const BACKSLASH = String.fromCharCode(92);
+  const SPECIAL = '.*+?^${}()|[]' + BACKSLASH;
+  let pattern = '';
+  for (const ch of original) {
+    pattern += SPECIAL.indexOf(ch) >= 0 ? BACKSLASH + ch : ch;
+  }
+  const found = body.findText(pattern);
+  if (!found) {
+    return { ok: false, message: 'This text is no longer in the document. Run Check Document again.' };
+  }
+  const element = found.getElement().asText();
+  const start = found.getStartOffset();
+  const end = found.getEndOffsetInclusive();
+  element.deleteText(start, end);
+  element.insertText(start, replacement);
+  return { ok: true };
 }
 
 /**
@@ -170,8 +239,6 @@ function localGrammarCheck(text) {
     { pattern: /\binspection site visit\b/gi, replacement: 'site visit inspection', category: 'style', explanation: 'Reorder: \'site visit inspection\' not \'inspection site visit\'.' },
   ];
   
-  const issues = [];
-  
   for (const rule of rules) {
     let match;
     rule.pattern.lastIndex = 0;
@@ -194,24 +261,6 @@ function localGrammarCheck(text) {
   }
   
   return issues;
-}
-
-/**
- * Shows issues in the sidebar
- */
-function showIssuesInSidebar(issues) {
-  const html = HtmlService.createHtmlOutputFromFile('issues-sidebar')
-    .setTitle(`ProsePilot — ${issues.length} issue${issues.length !== 1 ? 's' : ''}`)
-    .setWidth(360);
-  
-  // Pass issues to the template
-  const template = HtmlService.createTemplateFromFile('issues-sidebar');
-  template.issues = issues;
-  const htmlOutput = template.evaluate()
-    .setTitle(`ProsePilot — ${issues.length} issue${issues.length !== 1 ? 's' : ''}`)
-    .setWidth(360);
-  
-  DocumentApp.getUi().showSidebar(htmlOutput);
 }
 
 /**
